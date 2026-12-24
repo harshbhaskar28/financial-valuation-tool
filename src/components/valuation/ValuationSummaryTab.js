@@ -9,6 +9,7 @@ import { calculateDDM, calculateEPV, calculateHistoricalMultiplesValuation } fro
 import { buildPriceTarget } from '../../utils/valuation/priceTarget';
 import FootballFieldChart from './FootballFieldChart';
 import PriceTargetCard from './PriceTargetCard';
+import RevenueBenchmarkBasis from './RevenueBenchmarkBasis';
 
 const BAND_POINTS = ['low', 'mid', 'high'];
 const dollars = (value, decimals = 2) =>
@@ -33,10 +34,10 @@ function HistoricalBands({ company, defaults, values, onChange, valuations, bank
   const bank = Boolean(bankMetrics);
   return (
     <div className="rounded-lg border border-gray-200 p-4">
-      <h4 className="font-semibold">{bank ? 'Bank P/E Multiple' : 'Historical Multiples'}</h4>
+      <h4 className="font-semibold">{bank ? 'Bank P/E Multiple' : 'Valuation Multiples'}</h4>
       <p className="text-sm text-gray-600 mt-1">{bank
         ? 'Justified P/E uses ROE, sustainable payout and cost of equity (±1 percentage point). It is applied to reported common EPS. Enter bounds to override.'
-        : 'Defaults use the current multiple ±15%, not observed historical quotes. Enter your own bounds to override them.'}</p>
+        : 'EV/EBITDA and P/E use the current multiple ±15%, not observed historical quotes. Enter your own bounds to override them.'}</p>
       {bank && <dl className="my-2 space-y-1 text-sm tabular-nums">
         {[
           ['ROE', percentage(bankMetrics.roe)],
@@ -54,7 +55,12 @@ function HistoricalBands({ company, defaults, values, onChange, valuations, bank
         return (
           <fieldset key={method} className="mt-4">
             <legend className="text-sm font-semibold">{name}</legend>
-            {method === 'evRevenue' && <p className="mb-2 text-xs text-gray-600">Used when neither EV/EBITDA nor P/E produces a usable range.</p>}
+            {method === 'evRevenue' && <div className="mb-2 text-xs text-gray-600">
+              <p>Used when neither EV/EBITDA nor P/E produces a usable range.</p>
+              <RevenueBenchmarkBasis valuation={valuation ?? defaults.evRevenue} />
+              {defaults.evRevenue && <p className="mt-1">Default midpoint = sector baseline × (1 + YoY growth + gross margin − 40%), bounded to 0.50×–12.00×. Unavailable adjustments are omitted; the default range is ±15%.</p>}
+              {!defaults.evRevenue && <p>Requires positive revenue, a comparable share count and at least one of revenue growth or gross margin.</p>}
+            </div>}
             <div className="grid grid-cols-3 gap-2">
               {BAND_POINTS.map((point) => (
                 <label key={point} className="text-xs capitalize text-gray-600">

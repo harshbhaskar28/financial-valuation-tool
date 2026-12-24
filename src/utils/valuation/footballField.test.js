@@ -24,7 +24,7 @@ test('builds range bars for all supported methods', () => {
 test('uses EV/Revenue only when neither earnings multiple produces a usable range', () => {
   const rows = (historicalMultiples) => buildFootballFieldData({ historicalMultiples }).rows;
   expect(rows({ evRevenue: band, pe: { ...band, low: 0 } })).toMatchObject([
-    { id: 'historical-evRevenue', label: 'Historical EV/Revenue', mid: 95 }
+    { id: 'benchmark-evRevenue', label: 'EV/Revenue (Fundamentals Benchmark)', category: 'benchmark', mid: 95 }
   ]);
   expect(rows({ evRevenue: band, evEbitda: band }).map(({ id }) => id)).toEqual(['historical-evEbitda']);
   expect(rows({ evRevenue: band, pe: band }).map(({ id }) => id)).toEqual(['historical-pe']);
