@@ -52,6 +52,25 @@ test('reconciles both EV splits and finds growth that recreates the Exit Multipl
   expect(checks.takeaway).toMatch(/Base model-implied value per share: .*under Exit Multiple.*under Perpetuity Growth.*Current market price: \$20.00/);
 });
 
+test('quantifies the conversion gap and reconciles the modeled EBITDA-to-FCF deductions', () => {
+  const model = { ...results, fullProjections: [
+    { ...results.fullProjections[0], ebitda: 100, fcf: 60, tax: 25, capex: 20, nwcChange: -5 },
+    { ...results.fullProjections[1], ebitda: 200, fcf: 120, tax: 40, capex: 30, nwcChange: 10 },
+    { ...results.fullProjections[2], ebitda: 0, fcf: -50 }
+  ] };
+  const bullets = (fcf) => buildDcfCommentary({
+    companyData: { ...company, financials: [{ ...company.financials.at(-1), ebitda: 200, capex: 35, fcf }] },
+    results: model
+  }).forecastCommentary[3].bullets;
+  expect(bullets(150)[1]).toMatch(/averages 60.0%.*15.0 percentage points below.*75.0%/);
+  expect(bullets(150)[2]).toContain('operating taxes (−22.5 pts), CapEx (−17.5 pts) and working capital (0.0 pts)');
+  expect(bullets(150)[2]).toContain('CapEx is 17.5% of forecast EBITDA versus 17.5% in the latest fiscal year.');
+  expect(bullets(150)[2]).toContain('The available figures do not isolate their contribution to the gap.');
+  expect(bullets(100)[1]).toMatch(/10.0 percentage points above.*50.0%/);
+  expect(bullets(123)).toHaveLength(2);
+  expect(bullets(null)).toHaveLength(2);
+});
+
 test('returns explicit empty and unavailable states without inventing values', () => {
   const empty = buildDcfCommentary();
   expect(empty.approachSummary).toEqual([]);

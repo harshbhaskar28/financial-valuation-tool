@@ -15,6 +15,35 @@ const changeInBps = (start, end) => {
   return bps ? `${bps > 0 ? '+' : '−'}${Math.abs(bps).toLocaleString('en-US')} bps` : 'flat';
 };
 const shareOfEv = (pv, ev) => positive(ev) ? computeCommonSize(pv, ev) : null;
+const average = (values) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+
+function conversionCommentary(historical, forecast) {
+  const years = forecast.filter(({ fcf, ebitda }) => Number.isFinite(computeCommonSize(fcf, ebitda)));
+  const conversion = average(years.map(({ fcf, ebitda }) => computeCommonSize(fcf, ebitda)));
+  if (conversion === null) return ['Forecast FCF / EBITDA conversion is unavailable.'];
+
+  const summary = `Forecast FCF / EBITDA conversion averages ${pct(conversion)} across years with positive EBITDA.`;
+  const reported = computeCommonSize(historical?.fcf, historical?.ebitda);
+  if (reported === null || Math.abs(conversion - reported) < 5) return [summary];
+
+  const gap = Math.abs(conversion - reported).toFixed(1);
+  const comparison = `${summary} That is ${gap} percentage points ${conversion < reported ? 'below' : 'above'} the latest fiscal year’s reported FCF conversion of ${pct(reported)}.`;
+  const impact = (key) => {
+    const rates = years.map((year) => computeCommonSize(year[key], year.ebitda));
+    return rates.every(Number.isFinite) ? -average(rates) : null;
+  };
+  const tax = impact('tax');
+  const capex = impact('capex');
+  const nwc = impact('nwcChange');
+  const historicalCapex = computeCommonSize(historical?.capex, historical?.ebitda);
+  const points = (value) => `${value < 0 ? '−' : value > 0 ? '+' : ''}${Math.abs(value).toFixed(1)} pts`;
+  const bridge = [tax, capex, nwc].every(Number.isFinite)
+    ? `Starting from 100% of EBITDA, average modeled operating taxes (${points(tax)}), CapEx (${points(capex)}) and working capital (${points(nwc)}${nwc === 0 ? '' : nwc > 0 ? '; cash release' : '; cash use'}) explain the forecast conversion. `
+    : '';
+  const capexComparison = capex !== null && historicalCapex !== null
+    ? `CapEx is ${pct(-capex)} of forecast EBITDA versus ${pct(historicalCapex)} in the latest fiscal year. ` : '';
+  return [comparison, `${bridge}${capexComparison}Reported FCF (operating cash flow less CapEx) and modeled unlevered FCF are not directly comparable: reported cash flow can reflect stock-based compensation add-backs, cash interest and tax timing, which the forecast does not model separately. The available figures do not isolate their contribution to the gap.`];
+}
 
 function impliedGrowth(results, terminalYear) {
   const { tvExitMultiple: tv, assumptions: { wacc } } = results;
@@ -55,10 +84,6 @@ export function buildDcfCommentary({
   const historicalMargin = positive(historical?.revenue) ? computeCommonSize(historical.ebitda, historical.revenue) : null;
   const grossMargin = finite(results.grossMargin * 100);
   const opexRate = (margin) => grossMargin !== null && Number.isFinite(margin) ? grossMargin - margin : null;
-  const conversionRates = forecast.flatMap(({ fcf, ebitda }) =>
-    positive(ebitda) && Number.isFinite(fcf) ? [computeCommonSize(fcf, ebitda)].filter(Number.isFinite) : []);
-  const conversion = conversionRates.length
-    ? conversionRates.reduce((sum, rate) => sum + rate, 0) / conversionRates.length : null;
   const modelCurrency = companyData?.currency ?? companyData?.statements?.currency ?? null;
   const quoteCurrency = companyData?.quoteCurrency ?? modelCurrency;
   const price = (value, currency = modelCurrency) => formatSignedCurrency(value, 2, currency);
@@ -124,7 +149,7 @@ export function buildDcfCommentary({
       ] },
       { number: 4, title: 'Cash flow item assumptions', bullets: [
         `CapEx is ${path(capexRate[0], last(capexRate))} of revenue; NWC is ${path(nwcRate[0], last(nwcRate))} of revenue (Year 1 → final year). ${results.usesReportedNwc ? 'The opening balance uses reported NWC as a proxy for operating NWC.' : 'Growth in NWC ties up cash; a decline releases it.'}`,
-        `Forecast FCF / EBITDA conversion averages ${pct(conversion)} across years with positive EBITDA.`
+        ...conversionCommentary(historical, forecast)
       ] }
     ],
     valuationChecks: {

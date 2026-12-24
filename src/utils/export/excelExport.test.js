@@ -89,6 +89,8 @@ test('round-trips seven banker-formatted worksheets, cached values and live link
   expect(rowWith(model, 'Valuation Takeaway').getCell(2).value).toContain('Exit Multiple is the more aggressive terminal assumption');
   expect(rowWith(pnl, 'Numbered Forecast Commentary')).toBeDefined();
   expect([18, 19, 20, 21].map((number) => pnl.getRow(number).getCell(1).value[0])).toEqual(['1', '2', '3', '4']);
+  expect(pnl.getCell('B21').value).toMatch(/percentage points below.*reported FCF conversion of 74.4%/);
+  expect(pnl.getCell('B21').value).toMatch(/operating taxes .*CapEx .*working capital .*cash release/);
   expect(rowWith(pnl, 'Historical Working Capital').getCell(2).value).toMatch(/rose by \$13.5M \(cash use\).*fell by \$19.8M \(cash source\).*operating NWC fell by \$6.3M \(cash source\)/);
 });
 
