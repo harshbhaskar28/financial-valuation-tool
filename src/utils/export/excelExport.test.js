@@ -61,6 +61,25 @@ test('reconciles reported gross profit when it differs from revenue less COGS', 
   expect(Sheets['DCF Model'].B28.v).toBe(results.fullProjections[0].grossProfit);
 });
 
+test.each([
+  ['reported NWC', {}, 30, true],
+  ['missing reported NWC', { nwc: undefined }, 0, true],
+  ['explicit operating NWC', { operatingNwc: 48 }, 48, false],
+  ['balance-sheet operating NWC', { totalCurrentAssets: 72, totalCurrentLiabilities: 32, cashAndEquivalents: 20, shortTermDebt: 10 }, 30, false]
+])('uses the engine’s opening balance for %s', (_, overrides, openingNwc, linked) => {
+  const financials = [{ ...companyData.financials[4], ...overrides }];
+  const company = { ...companyData, financials };
+  const results = calculateDCF(company, dcfAssumptions);
+  const { Sheets } = buildValuationWorkbook({ ...params, companyData: company, dcfResults: results, sensitivityData: undefined });
+  const openingNwcCell = Sheets['Historical Financials'].O3;
+  expect(openingNwcCell.v).toBe(openingNwc);
+  expect(openingNwcCell.f).toBe(linked ? 'IF(ISNUMBER(I3),I3,0)' : undefined);
+  const model = Sheets['DCF Model'];
+  expect(model.B10).toMatchObject({ f: "'Historical Financials'!O3", v: openingNwc });
+  expect(model.B37).toMatchObject({ f: 'B36-$B$10', v: results.fullProjections[0].nwcChange });
+  expect(model.B38).toMatchObject({ f: 'B34+B31-B35-B37', v: results.fullProjections[0].fcf });
+});
+
 test('marks terminal-value-dependent exit outputs as #N/A when the exit multiple is blank', () => {
   const assumptions = { ...dcfAssumptions, exitMultiple: NaN };
   const source = buildValuationWorkbook({

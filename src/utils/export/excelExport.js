@@ -69,13 +69,17 @@ function buildSummary(company, results, isDemoData, dataWarnings) {
 }
 
 function buildHistory(financials, results) {
-  const first = results?.fullProjections[0];
   return [
     ['HISTORICAL FINANCIALS ($M)'],
     ['Fiscal Year', 'Revenue', 'COGS', 'Gross Profit', 'OpEx', 'EBITDA', 'D&A', 'CapEx', 'NWC', 'FCF', 'Gross Margin', 'EBITDA Margin', 'YoY Revenue Growth', 'Reported Gross Profit Adjustment', 'Operating NWC ($M)'],
     ...financials.map((financial, index) => {
       const row = index + 3;
       const grossProfit = financial.revenue - financial.cogs;
+      const openingNwc = index === financials.length - 1 && results
+        ? (results.usesReportedNwc
+          ? formula(`IF(ISNUMBER(I${row}),I${row},0)`, results.openingNwcBalance)
+          : numeric(results.openingNwcBalance))
+        : undefined;
       return [
         financial.year, numeric(financial.revenue), numeric(financial.cogs),
         formula(`B${row}-C${row}`, grossProfit),
@@ -84,7 +88,7 @@ function buildHistory(financials, results) {
         formula(`IFERROR(F${row}/B${row},"")`, financial.ebitda / financial.revenue, PERCENT),
         index > 0 ? formula(`IFERROR(B${row}/B${row - 1}-1,"")`, financial.revenue / financials[index - 1].revenue - 1, PERCENT) : undefined,
         numeric(financial.grossProfit - grossProfit),
-        index === financials.length - 1 && first ? numeric(first.nwcBalance - first.nwcChange) : undefined
+        openingNwc
       ];
     }),
     [],
@@ -147,7 +151,7 @@ function buildDcf(financials, results) {
     ['Shares Outstanding (M)', numeric(assumptions.sharesOutstanding)],
     ['Base Gross Margin', formula(`IFERROR((${history('D')}+${history('N')})/${history('B')},0)`, results.grossMargin, PERCENT)],
     ['Mid-Year Convention', Boolean(assumptions.midYearConvention)],
-    ['Base Operating NWC ($M)', formula(history('O'), fullProjections[0].nwcBalance - fullProjections[0].nwcChange)],
+    ['Base Operating NWC ($M)', formula(history('O'), results.openingNwcBalance)],
     ...BRIDGE_INPUTS.map(([label, key], index) => [
       label, numeric(results.bridge[key]),
       ...(index === 0 ? [
