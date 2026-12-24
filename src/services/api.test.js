@@ -83,6 +83,27 @@ test('fetches all four live datasets and returns normalized financials oldest fi
   });
 });
 
+test('normalizes legacy numeric strings without treating blank or invalid values as zero', async () => {
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 404 });
+  [
+    [{ date: '2024-12-31', revenue: '120000000', operatingIncome: '20000000', netIncome: '10000000', eps: ' 0 ', dilutedShares: '   ' }],
+    [{ totalDebt: '140000000', cashAndEquivalents: '30000000', shortTermInvestments: 'Infinity' }],
+    [{ dividendsPaid: '3000000', capitalExpenditure: '-4000000', freeCashFlow: '' }],
+    profile
+  ].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
+
+  const { data, isDemo, warnings } = await fetchCompanyFinancials('test');
+  expect(isDemo).toBe(false);
+  expect(warnings).toEqual([]);
+  const inputs = { totalDebt: 140, cashAndCashEquivalents: 30, ebit: 20, netIncome: 10, dividendsPaid: 3 };
+  expect(data).toMatchObject({ ...inputs, netDebt: 110, enterpriseValue: 1110 });
+  expect(data.financials[0]).toMatchObject({ ...inputs, revenue: 120, capex: 4, shortTermInvestments: null });
+  expect(data.statements.annual[0]).toMatchObject({
+    incomeStatement: { eps: 0, dilutedShares: null },
+    cashFlow: { freeCashFlow: null }
+  });
+});
+
 test('falls back to demo company data when a required dataset is empty', async () => {
   global.fetch.mockResolvedValueOnce(mockResponse({ unexpected: true }));
   [[], balance, cashFlow, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));

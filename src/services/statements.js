@@ -21,12 +21,15 @@ const sections = Object.keys(fields);
 
 export const toMillions = (value) => Number.isFinite(value) ? value / 1e6 : null;
 
-const normalizePeriod = (period) => {
+const finiteNumber = (value) => Number.isFinite(value) ? value : null;
+const legacyNumber = (value) => finiteNumber(typeof value === 'string' && value.trim() ? Number(value) : value);
+
+const normalizePeriod = (period, parseNumber) => {
   const result = { date: period.date, period: period.period };
   for (const section of sections) {
     result[section] = Object.fromEntries(fields[section].map((field) => {
-      const value = period[section]?.[field];
-      return [field, field === 'eps' ? (Number.isFinite(value) ? value : null) : toMillions(value)];
+      const value = parseNumber(period[section]?.[field]);
+      return [field, field === 'eps' ? value : toMillions(value)];
     }));
   }
   result.missingStatements = sections.filter((section) =>
@@ -35,16 +38,16 @@ const normalizePeriod = (period) => {
   return result;
 };
 
-export const normalizeStatements = ({ source, currency, missingStatements, annual, quarterly, ltm }) => ({
+export const normalizeStatements = ({ source, currency, missingStatements, annual, quarterly, ltm }, parseNumber = finiteNumber) => ({
   source: source ?? null,
   currency: currency ?? null,
   missingStatements: missingStatements ?? sections.filter((section) =>
     [...annual, ...quarterly, ...(ltm ? [ltm] : [])].every((period) =>
       period.missingStatements?.includes(section) ||
-      fields[section].every((field) => !Number.isFinite(period[section]?.[field])))),
-  annual: annual.map(normalizePeriod).reverse(),
-  quarterly: quarterly.map(normalizePeriod).reverse(),
-  ltm: ltm ? normalizePeriod(ltm) : null
+      fields[section].every((field) => parseNumber(period[section]?.[field]) === null))),
+  annual: annual.map((period) => normalizePeriod(period, parseNumber)).reverse(),
+  quarterly: quarterly.map((period) => normalizePeriod(period, parseNumber)).reverse(),
+  ltm: ltm ? normalizePeriod(ltm, parseNumber) : null
 });
 
 const legacyPeriod = (rows, date, index) =>
@@ -57,6 +60,7 @@ export const normalizeLegacyStatements = (income, balance, cashFlow, profile) =>
     annual: income.map((row, index) => {
       const bs = legacyPeriod(balance, row.date, index);
       const cf = legacyPeriod(cashFlow, row.date, index);
+      const capex = legacyNumber(cf?.capitalExpenditure);
       return {
         date: row.date,
         period: 'FY',
@@ -73,13 +77,13 @@ export const normalizeLegacyStatements = (income, balance, cashFlow, profile) =>
         },
         cashFlow: cf && {
           ...cf,
-          capitalExpenditure: Number.isFinite(cf.capitalExpenditure) ? Math.abs(cf.capitalExpenditure) : null
+          capitalExpenditure: capex === null ? null : Math.abs(capex)
         }
       };
     }),
     quarterly: [],
     ltm: null
-  });
+  }, legacyNumber);
 
 export const balanceSheetInputs = (period) => {
   const balance = period && !period.missingStatements.includes('balanceSheet') ? period.balanceSheet : {};
