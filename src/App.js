@@ -158,7 +158,7 @@ export default function App() {
           onExportCsv={dcfAvailable ? () => handleExport('CSV', () => exportValuationCsv(companyData, calculateDCF(companyData, dcfAssumptions))) : undefined}
           onExportExcel={() => handleExport('Excel', async () => {
             const { exportValuationExcel } = await import('./utils/export/excelExport');
-            exportValuationExcel(getExportParams());
+            await exportValuationExcel(getExportParams());
           })}
           onExportPdf={() => handleExport('PDF', async () => {
             const { exportValuationPdf } = await import('./utils/export/pdfExport');

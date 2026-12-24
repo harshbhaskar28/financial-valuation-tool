@@ -1,65 +1,132 @@
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { buildDemoCompanyData, buildDemoCompData } from '../../services/api';
 import { calculateCompsSummary, calculateTargetCompsRow } from '../valuation/comps';
-import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from '../valuation/dcf';
-import { buildValuationWorkbook } from './excelExport';
+import { buildDefaultScenarios, calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from '../valuation/dcf';
+import { buildValuationWorkbook, exportValuationExcel } from './excelExport';
 
 const companyData = buildDemoCompanyData('ACME');
 const dcfAssumptions = { ...DEFAULT_DCF_ASSUMPTIONS, wacc: 11, terminalGrowth: 2, sharesOutstanding: 80 };
 const dcfResults = calculateDCF(companyData, dcfAssumptions);
-const sensitivityData = generateSensitivityGrid(companyData, dcfAssumptions);
-const params = { companyData, dcfAssumptions, dcfResults, sensitivityData };
+const params = { companyData, dcfResults };
+const sheets = (options = {}) => buildValuationWorkbook({ ...params, ...options });
+const unavailable = { error: '#N/A' };
+const rowWith = (sheet, label) => sheet.getRows(1, sheet.rowCount).find((row) => row.getCell(1).value === label);
 
-test('writes five formatted sheets and preserves formula text and cached values through XLSX serialization', () => {
-  const source = buildValuationWorkbook({ ...params, isDemoData: true });
-  const workbook = XLSX.read(XLSX.write(source, { type: 'array', bookType: 'xlsx' }), { cellNF: true, cellStyles: true });
-  expect(workbook.SheetNames).toEqual(['Summary', 'Historical Financials', 'DCF Model', 'Sensitivity', 'Comps']);
-  for (const name of workbook.SheetNames) expect(workbook.Sheets[name]['!cols'].length).toBeGreaterThan(0);
-
-  const { Summary, 'Historical Financials': history, 'DCF Model': model, Sensitivity } = workbook.Sheets;
-  expect(Summary.B7.v).toMatch(/demo data/i);
-  expect(Summary.B13).toMatchObject({ f: "'DCF Model'!B46", v: dcfResults.evExitMultiple });
-  expect(Summary.C19).toMatchObject({ f: "'DCF Model'!C52", v: dcfResults.npvPerSharePerpetuity });
-  expect(Summary.C20.v).toBeCloseTo(dcfResults.npvPerSharePerpetuity / companyData.currentPrice - 1);
-
-  expect(history.D7).toMatchObject({ f: 'B7-C7', v: 650 });
-  expect(history.K7.v).toBeCloseTo(650 / 1550);
-  expect(history.L7.v).toBeCloseTo(390 / 1550);
-  expect(history.M7.v).toBeCloseTo(1550 / 1400 - 1);
-  expect(model.B8.f).toContain("'Historical Financials'!D7");
-  expect(model.B6).toMatchObject({ f: 'COUNT(B25:F25)', v: 5 });
-  const projectionKeys = ['revenue', 'cogs', 'grossProfit', 'opex', 'ebitda', 'da', 'ebit', 'tax', 'nopat', 'capex', 'nwcBalance', 'nwcChange', 'fcf'];
-  [...dcfResults.fullProjections, dcfResults.terminalProjection].forEach((projection, col) => {
-    projectionKeys.forEach((key, row) => {
-      const cell = model[XLSX.utils.encode_cell({ c: col + 1, r: row + 25 })];
-      expect(cell.f).toBeTruthy();
-      expect(cell.v).toBeCloseTo(projection[key]);
-      expect(cell.z).toBeTruthy();
+test('round-trips seven banker-formatted worksheets, cached values and live links', async () => {
+  const date = new Date('2024-12-31T00:00:00Z');
+  const source = sheets({ asOf: date, isDemoData: true });
+  const workbook = await new ExcelJS.Workbook().xlsx.load(await source.xlsx.writeBuffer());
+  expect(workbook.worksheets.map(({ name }) => name)).toEqual([
+    'Cover', 'P&L Summary', 'DCF Model', 'Sensitivity', 'Football Field', 'Comps', 'Historical Financials'
+  ]);
+  workbook.worksheets.forEach((sheet, index) => {
+    expect(sheet.views[0]).toMatchObject({ showGridLines: false,
+      ...(index === 0 ? {} : { state: 'frozen', xSplit: 1, ySplit: 4 }) });
+    expect(sheet.getCell('A1').fill.fgColor.argb).toBe('FF091F40');
+    expect(sheet.getCell('A1').font).toMatchObject({ name: 'Arial', size: index ? 9 : 14, bold: true, color: { argb: 'FFFFFFFF' } });
+    expect(sheet.getColumn(1).width).toBeGreaterThan(10);
+  });
+  const cover = workbook.getWorksheet('Cover');
+  const history = workbook.getWorksheet('Historical Financials');
+  const pnl = workbook.getWorksheet('P&L Summary');
+  const model = workbook.getWorksheet('DCF Model');
+  expect(cover.getCell('A1').value).toBe('ACME Corporation Financial Valuation Model');
+  expect(cover.getCell('B3').value).toEqual(date);
+  expect(cover.getCell('B4').value).toMatch(/demo data/i);
+  expect(cover.getCell('A10').value).toBe('Model-Implied Value per Share');
+  expect(cover.getCell('C10').value).toMatchObject({ formula: "'DCF Model'!C52", result: dcfResults.npvPerSharePerpetuity });
+  expect(cover.getCell('C11').result).toBeCloseTo(dcfResults.npvPerSharePerpetuity / companyData.currentPrice - 1);
+  expect(cover.getCell('B7').numFmt).toBe('"$"#,##0.00_);("$"#,##0.00);"-"');
+  expect(history.getCell('B9').font.color.argb).toBe('FF0000FF');
+  expect(history.getCell('D9').font.color.argb).toBe('FF000000');
+  expect(history.getCell('D9').value).toMatchObject({ formula: expect.stringContaining('B9-C9'), result: 650 });
+  expect(history.getCell('K9').result).toBeCloseTo(650 / 1550);
+  expect(history.getCell('L9').result).toBeCloseTo(390 / 1550);
+  expect(history.getCell('M9').result).toBeCloseTo(1550 / 1400 - 1);
+  expect(pnl.getCell('B4').numFmt).toBe('0"A"');
+  expect(pnl.getCell('G4').numFmt).toBe('0"E"');
+  expect(pnl.getCell('B5').numFmt).toBe('"$"#,##0.0_);("$"#,##0.0);"-"');
+  expect(pnl.getCell('B5').formula).toContain("'Historical Financials'!B5");
+  expect(pnl.getCell('G5').formula).toContain("'DCF Model'!B26");
+  expect(pnl.getCell('G5').font.color.argb).toBe('FF008000');
+  expect(pnl.getCell('G5').border).toMatchObject({ top: { style: 'thin' }, bottom: { style: 'double' } });
+  expect(pnl.getCell('G6').font.italic).toBe(true);
+  expect(pnl.getCell('G6').font.color.argb).toBe('FF000000');
+  expect(pnl.getCell('G6').numFmt).toBe('0.0%_);(0.0%)');
+  expect(pnl.getCell('L5').formula).toContain('RATE(');
+  expect(pnl.getCell('L5').result).toBeCloseTo((1550 / 1000) ** 0.25 - 1);
+  expect(pnl.getCell('M5').result).toBeCloseTo((dcfResults.fullProjections.at(-1).revenue / 1550) ** 0.2 - 1);
+  expect(model.getCell('B3').fill.fgColor.argb).toBe('FFFFFFCC');
+  expect(model.getCell('B3').font.color.argb).toBe('FF0000FF');
+  expect(model.getCell('B5').numFmt).toBe('0.0"x"');
+  expect(model.getCell('B8').formula).toContain("'Historical Financials'!D9");
+  expect(model.getCell('B8').font.color.argb).toBe('FF008000');
+  expect(model.getCell('B6').value).toMatchObject({ formula: 'COUNT(B25:F25)', result: 5 });
+  const keys = ['revenue', 'cogs', 'grossProfit', 'opex', 'ebitda', 'da', 'ebit', 'tax', 'nopat', 'capex', 'nwcBalance', 'nwcChange', 'fcf'];
+  [...dcfResults.fullProjections, dcfResults.terminalProjection].forEach((projection, index) => {
+    keys.forEach((key, row) => {
+      const cell = model.getRow(row + 26).getCell(index + 2);
+      expect(cell.formula).toBeTruthy();
+      expect(cell.result).toBeCloseTo(projection[key]);
+      expect(cell.numFmt).toBe('#,##0.0_);(#,##0.0);"-"');
     });
   });
-  expect(model.B43).toMatchObject({ f: expect.stringContaining('SUM(B40:F40)'), v: dcfResults.pvForecast });
-  expect(model.B44.v).toBeCloseTo(dcfResults.tvExitMultiple);
-  expect(model.C44.v).toBeCloseTo(dcfResults.tvPerpetuity);
-  expect(model.B45.v).toBeCloseTo(dcfResults.pvTVExitMultiple);
-  expect(model.C45.v).toBeCloseTo(dcfResults.pvTVPerpetuity);
-  expect(model.B52.v).toBeCloseTo(dcfResults.npvPerShareExitMultiple);
-  expect(model.C52.v).toBeCloseTo(dcfResults.npvPerSharePerpetuity);
-  sensitivityData.matrix.forEach((values, row) => values.forEach((value, col) => {
-    const cell = Sensitivity[XLSX.utils.encode_cell({ c: col + 1, r: row + 2 })];
-    expect(cell.f).toContain("NPV($A" + (row + 3) + ",'DCF Model'!$B$38:$F$38)");
-    expect(cell.v).toBeCloseTo(value);
-  }));
+  expect(model.getCell('B43').value).toMatchObject({ formula: expect.stringContaining('SUM(B40:F40)'), result: dcfResults.pvForecast });
+  for (const [column, method] of [['B', 'ExitMultiple'], ['C', 'Perpetuity']]) {
+    expect(model.getCell(`${column}44`).result).toBeCloseTo(dcfResults[`tv${method}`]);
+    expect(model.getCell(`${column}45`).result).toBeCloseTo(dcfResults[`pvTV${method}`]);
+    expect(model.getCell(`${column}52`).result).toBeCloseTo(dcfResults[`npvPerShare${method}`]);
+    expect(model.getCell(`${column}53`).result + model.getCell(`${column}54`).result).toBeCloseTo(1);
+  }
+  const growth = model.getCell('B55').result * 100;
+  expect(calculateDCF(companyData, { ...dcfAssumptions, terminalGrowth: growth }).tvPerpetuity).toBeCloseTo(dcfResults.tvExitMultiple);
+  expect(model.getCell('C56').result).toBeCloseTo(dcfResults.tvPerpetuity / dcfResults.terminalProjection.ebitda);
+  expect(rowWith(model, 'Model Approach Summary')).toBeDefined();
+  const operatingCases = rowWith(model, 'Operating Cases').getCell(2).value;
+  expect(operatingCases).toMatch(/\nActive Case:.*\nIllustrative Upside:.*\nIllustrative Downside:/s);
+  expect(operatingCases).not.toContain('weight');
+  expect(rowWith(model, 'Valuation Takeaway').getCell(2).value).toMatch(/model-implied value per share/);
+  expect(rowWith(model, 'Valuation Takeaway').getCell(2).value).toContain('Exit Multiple is the more aggressive terminal assumption');
+  expect(rowWith(pnl, 'Numbered Forecast Commentary')).toBeDefined();
+  expect([18, 19, 20, 21].map((number) => pnl.getRow(number).getCell(1).value[0])).toEqual(['1', '2', '3', '4']);
+  expect(rowWith(pnl, 'Historical Working Capital').getCell(2).value).toMatch(/rose by \$13.5M \(cash use\).*fell by \$19.8M \(cash source\).*operating NWC fell by \$6.3M \(cash source\)/);
 });
 
-test('reconciles reported gross profit when it differs from revenue less COGS', () => {
-  const financials = [{ ...companyData.financials[4], grossProfit: 0 }];
-  const company = { ...companyData, financials };
+test('uses supplied scenarios and probability weights without relabeling the active case as Base', () => {
+  const scenarios = buildDefaultScenarios(dcfAssumptions, companyData);
+  scenarios.bear.probability = 40;
+  scenarios.base.probability = 35;
+  const selectedResult = calculateDCF(companyData, scenarios.bear.assumptions);
+  const model = sheets({ scenarios, selectedCase: 'bear', dcfResults: selectedResult }).getWorksheet('DCF Model');
+  expect(rowWith(model, 'Operating Cases').getCell(2).value).toMatch(/Base · 35% weight.*\nBull · 25% weight.*\nBear \(active\) · 40% weight/s);
+  expect(rowWith(model, 'Valuation Takeaway').getCell(2).value).toMatch(/^Bear model-implied value/);
+  expect(model.getCell('B52').result).toBe(selectedResult.npvPerShareExitMultiple);
+});
+
+test('does not mix reported and unlevered FCF in growth or projected CAGR', () => {
+  const pnl = sheets().getWorksheet('P&L Summary');
+  expect(pnl.getCell('A16').value).toBe('% Growth');
+  expect(pnl.getCell('F16').result).toBeCloseTo(290 / 247 - 1);
+  expect(pnl.getCell('G16').value).toBeNull();
+  expect(pnl.getCell('H16').formula).toContain('H14/G14-1');
+  expect(pnl.getCell('H16').result).toBeCloseTo(dcfResults.fullProjections[1].fcf / dcfResults.fullProjections[0].fcf - 1);
+  expect(pnl.getCell('M14').formula).toContain('-G14,K14');
+});
+
+test('reconciles reported gross profit and keeps missing statement values blank', () => {
+  const company = { ...companyData, financials: [{ ...companyData.financials[4], grossProfit: 0, fcf: null }] };
   const results = calculateDCF(company, dcfAssumptions);
-  const { Sheets } = buildValuationWorkbook({ ...params, companyData: company, dcfResults: results, sensitivityData: undefined });
-  expect(Sheets['Historical Financials'].D3.v).toBe(650);
-  expect(Sheets['Historical Financials'].N3.v).toBe(-650);
-  expect(Sheets['DCF Model'].B8).toMatchObject({ v: 0, f: expect.stringContaining("'Historical Financials'!N3") });
-  expect(Sheets['DCF Model'].B28.v).toBe(results.fullProjections[0].grossProfit);
+  const workbook = sheets({ companyData: company, dcfResults: results });
+  const history = workbook.getWorksheet('Historical Financials');
+  const pnl = workbook.getWorksheet('P&L Summary');
+  const model = workbook.getWorksheet('DCF Model');
+  expect(history.getCell('D5').result).toBe(650);
+  expect(history.getCell('N5').value).toBe(-650);
+  expect(history.getCell('J5').value).toBeNull();
+  expect(pnl.getCell('B14').result).toBe('');
+  expect(model.getCell('B8').result).toBe(0);
+  expect(model.getCell('B8').formula).toContain("'Historical Financials'!N5");
+  expect(model.getCell('B28').result).toBe(results.fullProjections[0].grossProfit);
 });
 
 test.each([
@@ -68,145 +135,211 @@ test.each([
   ['explicit operating NWC', { operatingNwc: 48 }, 48, false],
   ['balance-sheet operating NWC', { totalCurrentAssets: 72, totalCurrentLiabilities: 32, cashAndEquivalents: 20, shortTermDebt: 10 }, 30, false]
 ])('uses the engine’s opening balance for %s', (_, overrides, openingNwc, linked) => {
-  const financials = [{
-    ...companyData.financials[4],
-    operatingNwc: undefined, totalCurrentAssets: undefined, totalCurrentLiabilities: undefined,
-    cashAndCashEquivalents: undefined, shortTermDebt: undefined, shortTermInvestments: undefined,
-    ...overrides
-  }];
-  const company = { ...companyData, financials };
+  const company = { ...companyData, financials: [{
+    ...companyData.financials[4], operatingNwc: undefined, totalCurrentAssets: undefined, totalCurrentLiabilities: undefined,
+    cashAndCashEquivalents: undefined, shortTermDebt: undefined, shortTermInvestments: undefined, ...overrides
+  }] };
   const results = calculateDCF(company, dcfAssumptions);
-  const { Sheets } = buildValuationWorkbook({ ...params, companyData: company, dcfResults: results, sensitivityData: undefined });
-  const openingNwcCell = Sheets['Historical Financials'].O3;
-  expect(openingNwcCell.v).toBe(openingNwc);
-  expect(openingNwcCell.f).toBe(linked ? 'IF(ISNUMBER(I3),I3,0)' : undefined);
-  const model = Sheets['DCF Model'];
-  expect(model.B10).toMatchObject({ f: "'Historical Financials'!O3", v: openingNwc });
-  expect(model.B37).toMatchObject({ f: 'B36-$B$10', v: results.fullProjections[0].nwcChange });
-  expect(model.B38).toMatchObject({ f: 'B34+B31-B35-B37', v: results.fullProjections[0].fcf });
+  const workbook = sheets({ companyData: company, dcfResults: results });
+  const history = workbook.getWorksheet('Historical Financials');
+  const model = workbook.getWorksheet('DCF Model');
+  expect(linked ? history.getCell('O5').result : history.getCell('O5').value).toBe(openingNwc);
+  expect(history.getCell('O5').formula).toBe(linked ? 'IF(ISNUMBER(I5),I5,0)' : undefined);
+  expect(model.getCell('B10').formula).toBe("'Historical Financials'!O5");
+  expect(model.getCell('B10').result).toBe(openingNwc);
+  expect(model.getCell('B37').formula).toBe('B36-$B$10');
+  expect(model.getCell('B37').result).toBe(results.fullProjections[0].nwcChange);
+  expect(model.getCell('B38').formula).toBe('B34+B31-B35-B37');
+  expect(model.getCell('B38').result).toBe(results.fullProjections[0].fcf);
 });
 
-test('marks terminal-value-dependent exit outputs as #N/A when the exit multiple is blank', () => {
-  const assumptions = { ...dcfAssumptions, exitMultiple: NaN };
-  const source = buildValuationWorkbook({
-    ...params, dcfAssumptions: assumptions, dcfResults: calculateDCF(companyData, assumptions), sensitivityData: undefined
-  });
-  const { Sheets } = XLSX.read(XLSX.write(source, { type: 'array', bookType: 'xlsx' }));
-  const model = Sheets['DCF Model'];
-  expect(model.B5).toBeUndefined();
-  expect(model.B43).toMatchObject({ t: 'n', v: dcfResults.pvForecast });
-  expect(model.B44.f).toContain('IF(ISNUMBER($B$5),');
-  for (const row of [44, 45, 46, 51, 52]) {
-    expect(model[`B${row}`]).toMatchObject({ t: 'e', w: '#N/A' });
-  }
-  expect(Sheets.Summary.B18).toMatchObject({ t: 'e', w: '#N/A' });
-  expect(Sheets.Summary.B19).toMatchObject({ t: 'e', w: '#N/A' });
-  expect(model.C52).toMatchObject({ t: 'n', v: dcfResults.npvPerSharePerpetuity });
+test('preserves formula errors through serialization when the exit multiple is cleared', async () => {
+  const results = calculateDCF(companyData, { ...dcfAssumptions, exitMultiple: NaN });
+  const buffer = await sheets({ dcfResults: results }).xlsx.writeBuffer();
+  const workbook = await new ExcelJS.Workbook().xlsx.load(buffer);
+  const model = workbook.getWorksheet('DCF Model');
+  expect(model.getCell('B5').value).toBeNull();
+  expect(model.getCell('B43').result).toBeCloseTo(results.pvForecast);
+  expect(model.getCell('B44').formula).toContain('IF(ISNUMBER($B$5),');
+  [44, 45, 46, 51, 52].forEach((row) => expect(model.getCell(`B${row}`).result).toEqual(unavailable));
+  expect(workbook.getWorksheet('Cover').getCell('B10').result).toEqual(unavailable);
+  expect(workbook.getWorksheet('Cover').getCell('B11').result).toEqual(unavailable);
+  expect(model.getCell('C52').result).toBeCloseTo(results.npvPerSharePerpetuity);
 });
 
 test('uses normalized ten-year drivers, mid-year discounting, and the engine equity bridge', () => {
-  const assumptions = {
+  const results = calculateDCF(companyData, {
     ...dcfAssumptions, horizon: 10, midYearConvention: true,
     totalDebt: 500, cashAndEquivalents: 125, preferredStock: 30, minorityInterest: 20,
     ebitdaMargin: [28, 32], taxRate: [20, 24], nwcRate: [3, 4]
-  };
-  const results = calculateDCF(companyData, assumptions);
-  const { Sheets } = buildValuationWorkbook({ ...params, dcfResults: results, sensitivityData: undefined });
-  const model = Sheets['DCF Model'];
-  expect(model.B6).toMatchObject({ f: 'COUNT(B25:K25)', v: 10 });
-  expect(model.B9.v).toBe(true);
-  expect(model.C18.v).toBeCloseTo(0.32);
-  expect(model.K22.v).toBeCloseTo(results.assumptions.nwcRate[9] / 100);
-  expect(model.K39.v).toBeCloseTo(results.fullProjections[9].discountFactor);
-  expect(model.L38.v).toBeCloseTo(results.terminalProjection.fcf);
-  expect(model.B51).toMatchObject({ f: 'B46-B47+B48-B49-B50', v: results.bridge.equityValueExitMultiple });
-  expect(model.C52).toMatchObject({ f: 'IF($B$7>0,C51/$B$7,NA())', v: results.npvPerSharePerpetuity });
-  expect(Sheets.Summary.B17.v).toBeCloseTo(results.bridge.equityValueExitMultiple);
-  expect(Sheets.Sensitivity.B3.f).toContain("'DCF Model'!$B$38:$K$38");
-  expect(Sheets.Sensitivity.D5.v).toBeCloseTo(results.npvPerSharePerpetuity);
+  });
+  const workbook = sheets({ dcfResults: results });
+  const model = workbook.getWorksheet('DCF Model');
+  expect(model.getCell('B6').value).toMatchObject({ formula: 'COUNT(B25:K25)', result: 10 });
+  expect(model.getCell('B9').value).toBe(true);
+  expect(model.getCell('C18').value).toBeCloseTo(0.32);
+  expect(model.getCell('K22').value).toBeCloseTo(results.assumptions.nwcRate[9] / 100);
+  expect(model.getCell('K39').result).toBeCloseTo(results.fullProjections[9].discountFactor);
+  expect(model.getCell('K41').result).toBe(9.5);
+  expect(model.getCell('L38').result).toBeCloseTo(results.terminalProjection.fcf);
+  expect(model.getCell('B51').value).toMatchObject({ formula: 'B46-B47+B48-B49-B50', result: results.bridge.equityValueExitMultiple });
+  expect(model.getCell('C52').value).toMatchObject({ formula: 'IF($B$7>0,C51/$B$7,NA())', result: results.npvPerSharePerpetuity });
+  expect(model.getCell('B57').result).toBe(10);
+  expect(model.getCell('C57').result).toBe(9.5);
+  expect(workbook.getWorksheet('Sensitivity').getCell('D24').result).toBeCloseTo(results.npvPerSharePerpetuity);
 });
 
-test('stores #N/A for invalid perpetuity and sensitivity cells while preserving the exit valuation', () => {
+test('writes four live 5×5 sensitivity grids with accurate values and one highlighted center each', () => {
+  const sheet = sheets().getWorksheet('Sensitivity');
+  const layout = [
+    ['exitMultiple', 4, 'npvPerShareExitMultiple'], ['exitMultiple', 12, 'evExitMultiple'],
+    ['perpetuity', 20, 'npvPerSharePerpetuity'], ['perpetuity', 28, 'evPerpetuity']
+  ];
+  layout.forEach(([method, banner, field]) => {
+    expect(sheet.getCell(`A${banner}`).value).toMatch(method === 'perpetuity' ? /WACC vs Perpetuity Growth Rate/ : /WACC vs Exit Multiple/);
+    const { rowValues, colValues, matrix } = generateSensitivityGrid(companyData, dcfAssumptions, method);
+    matrix.forEach((values, i) => values.forEach((price, j) => {
+      const cell = sheet.getRow(banner + 2 + i).getCell(j + 2);
+      const result = calculateDCF(companyData, { ...dcfAssumptions, wacc: rowValues[i],
+        [method === 'perpetuity' ? 'terminalGrowth' : 'exitMultiple']: colValues[j] });
+      expect(cell.formula).toContain(`NPV($A${banner + 2 + i},'DCF Model'!$B$38:$F$38)`);
+      expect(cell.result).toBeCloseTo(field.startsWith('npvPerShare') ? price : result[field]);
+      expect(cell.fill?.fgColor?.argb === 'FFFEF5F0').toBe(i === 2 && j === 2);
+    }));
+  });
+});
+
+test('preserves exit valuation and reports invalid PGR sensitivity as unavailable', () => {
   const results = calculateDCF(companyData, { ...dcfAssumptions, wacc: 3, terminalGrowth: 3 });
-  const { Sheets } = buildValuationWorkbook({ ...params, dcfResults: results, sensitivityData: undefined });
-  expect(Sheets['DCF Model'].C52.t).toBe('e');
-  expect(Sheets['DCF Model'].B52.v).toBeCloseTo(results.npvPerShareExitMultiple);
-  expect(Sheets.Sensitivity.D5).toMatchObject({ t: 'e', f: expect.stringContaining('$A5<=D$2') });
+  const workbook = sheets({ dcfResults: results });
+  const model = workbook.getWorksheet('DCF Model');
+  expect(model.getCell('C52').result).toEqual(unavailable);
+  expect(model.getCell('B52').result).toBeCloseTo(results.npvPerShareExitMultiple);
+  expect(workbook.getWorksheet('Sensitivity').getCell('D24').value).toMatchObject({
+    result: unavailable, formula: expect.stringContaining('$A24<=D$21')
+  });
 });
 
 test.each([
   ['totalDebt', 11, 47], ['cashAndEquivalents', 12, 48], ['preferredStock', 13, 49], ['minorityInterest', 14, 50]
-])('does not treat a cleared %s input as zero in the equity bridge or sensitivity', (key, input, bridge) => {
+])('does not treat cleared %s as zero in the equity bridge or share-price sensitivity', (key, input, bridge) => {
   const results = calculateDCF(companyData, { ...dcfAssumptions, [key]: NaN });
-  const { Sheets } = buildValuationWorkbook({ ...params, dcfResults: results, sensitivityData: undefined });
-  const model = Sheets['DCF Model'];
-  expect(model[`B${input}`]).toBeUndefined();
-  expect(model[`B${bridge}`]).toMatchObject({ t: 'e', f: expect.stringContaining(`ISNUMBER($B$${input})`) });
-  expect(model.B46.v).toBeCloseTo(results.evExitMultiple);
-  expect(model.B51.t).toBe('e');
-  expect(model.C52.t).toBe('e');
-  expect(model.E11.t).toBe(input <= 12 ? 'e' : 'n');
-  expect(Sheets.Sensitivity.D5).toMatchObject({ t: 'e', f: expect.stringContaining(`ISNUMBER('DCF Model'!$B$${input})`) });
+  const workbook = sheets({ dcfResults: results });
+  const model = workbook.getWorksheet('DCF Model');
+  expect(model.getCell(`B${input}`).value).toBeNull();
+  expect(model.getCell(`B${bridge}`).value).toMatchObject({ result: unavailable, formula: expect.stringContaining(`ISNUMBER($B$${input})`) });
+  expect(model.getCell('B46').result).toBeCloseTo(results.evExitMultiple);
+  expect(model.getCell('B51').result).toEqual(unavailable);
+  expect(model.getCell('C52').result).toEqual(unavailable);
+  expect(model.getCell('E11').result).toEqual(input <= 12 ? unavailable : results.bridge.netDebt);
+  const sensitivity = workbook.getWorksheet('Sensitivity');
+  expect(sensitivity.getCell('D24').value).toMatchObject({ result: unavailable,
+    formula: expect.stringContaining(`ISNUMBER('DCF Model'!$B$${input})`) });
+  expect(sensitivity.getCell('D32').result).toBeCloseTo(results.evPerpetuity);
 });
 
-test('calculates peer-only median and mean, excluding undefined multiples', () => {
-  const peers = [1000, 500, 100].map((revenue, index) => ({
+test('calculates peer-only P25, median, mean and P75, excluding undefined multiples', () => {
+  const comps = [1000, 500, 100].map((revenue, index) => ({
     ...calculateTargetCompsRow({
       name: `Peer ${index}`, marketCap: 900, totalDebt: 120, cash: 20,
       financials: [{ revenue: revenue / 2 }, { revenue, ebitda: 0, ebit: 50, netIncome: 30, fcf: 45 }]
     }),
     totalDebt: 120, cash: 20
   }));
-  const { Sheets } = buildValuationWorkbook({ ...params, comps: peers });
-  expect(Sheets.Comps.D3).toMatchObject({ f: expect.stringContaining('Q3-R3'), v: 15500 });
-  expect(Sheets.Comps.G3).toMatchObject({ f: expect.stringContaining('D3/E3'), v: 15500 / 1550 });
-  expect(Sheets.Comps.D4).toMatchObject({ f: expect.stringContaining('Q4-R4'), v: 1000 });
-  expect(Sheets.Comps.I4).toMatchObject({ f: expect.stringContaining('D4/N4'), v: 20 });
-  expect(Sheets.Comps.J4).toMatchObject({ f: expect.stringContaining('C4/O4'), v: 30 });
-  expect(Sheets.Comps.K4).toMatchObject({ f: expect.stringContaining('C4/P4'), v: 20 });
-  expect(Sheets.Comps.L4.v).toBe(1);
-  expect(Sheets.Comps.M4.v).toBe(0);
-  expect(Sheets.Comps.G7).toMatchObject({ f: expect.stringContaining('PERCENTILE(G4:G6,0.25)'), v: 1.5 });
-  expect(Sheets.Comps.G8).toMatchObject({ f: expect.stringContaining('MEDIAN(G4:G6)'), v: 2 });
-  expect(Sheets.Comps.G9).toMatchObject({ f: expect.stringContaining('AVERAGE(G4:G6)'), v: 13 / 3 });
-  expect(Sheets.Comps.G10).toMatchObject({ f: expect.stringContaining('PERCENTILE(G4:G6,0.75)'), v: 6 });
-  expect(Sheets.Comps.H7.v).toBe('');
-  expect(Sheets.Comps.L7.v).toBe(calculateCompsSummary(peers).revenueGrowth.p25 / 100);
+  const peers = sheets({ comps }).getWorksheet('Comps');
+  expect(peers.getCell('D5').value).toMatchObject({ formula: expect.stringContaining('C5+IF(ISNUMBER(V5),V5,0)'), result: 15500 });
+  expect(peers.getCell('G5').value).toMatchObject({ formula: expect.stringContaining('D5/E5'), result: 15500 / 1550 });
+  expect(peers.getCell('V6').formula).toContain('Q6-R6');
+  expect(peers.getCell('D6').result).toBe(1000);
+  expect(peers.getCell('I6').value).toMatchObject({ formula: expect.stringContaining('D6/N6'), result: 20 });
+  expect(peers.getCell('J6').value).toMatchObject({ formula: expect.stringContaining('C6/O6'), result: 30 });
+  expect(peers.getCell('K6').value).toMatchObject({ formula: expect.stringContaining('C6/P6'), result: 20 });
+  expect(peers.getCell('L6').value).toBe(1);
+  expect(peers.getCell('M6').result).toBe(0);
+  expect(peers.getCell('G9').value).toMatchObject({ formula: expect.stringContaining('PERCENTILE(G6:G8,0.25)'), result: 1.5 });
+  expect(peers.getCell('G10').value).toMatchObject({ formula: expect.stringContaining('MEDIAN(G6:G8)'), result: 2 });
+  expect(peers.getCell('G11').value).toMatchObject({ formula: expect.stringContaining('AVERAGE(G6:G8)'), result: 13 / 3 });
+  expect(peers.getCell('G12').value).toMatchObject({ formula: expect.stringContaining('PERCENTILE(G6:G8,0.75)'), result: 6 });
+  expect(peers.getCell('H9').result).toBe('');
+  expect(peers.getCell('L9').result).toBe(calculateCompsSummary(comps).revenueGrowth.p25 / 100);
 });
 
-test('uses the engine EV fallback and explicit overrides when net debt inputs are incomplete', () => {
+test('links both football fields to live low, high, and peer P25–P75 endpoints', () => {
+  const comps = ['PEER1', 'PEER2', 'PEER3'].map(buildDemoCompData);
+  const workbook = sheets({ comps });
+  const field = workbook.getWorksheet('Football Field');
+  const sensitivity = workbook.getWorksheet('Sensitivity');
+  expect(field.getCell('A3').value).toBe('Enterprise Value');
+  expect(field.getCell('A9').value).toBe('Implied Share Price');
+  expect(field.getCell('A7').value).toMatch(/Comps.*P25–P75/);
+  for (const [row, grid] of [[5, 14], [6, 30], [11, 6], [12, 22]]) {
+    const values = sensitivity.getRows(grid, 5).flatMap((row) => row.values.slice(2).map(({ result }) => result));
+    expect(field.getCell(`B${row}`).formula).toContain(`'Sensitivity'!B${grid}:F${grid + 4}`);
+    expect(field.getCell(`B${row}`).result).toBeCloseTo(Math.min(...values));
+    expect(field.getCell(`D${row}`).result).toBeCloseTo(Math.max(...values));
+    expect(field.getCell(`C${row}`).result).toBeCloseTo(Math.max(...values) - Math.min(...values));
+  }
+  const { p25, p75 } = calculateCompsSummary(comps).evEbitda;
+  expect(field.getCell('B7').formula).toContain("'Comps'!H9");
+  expect(field.getCell('D7').formula).toContain("'Comps'!H12");
+  expect(field.getCell('B7').result).toBeCloseTo(p25 * 390);
+  expect(field.getCell('D13').result).toBeCloseTo((p75 * 390 - 500) / 100);
+});
+
+test('keeps estimated EV, overrides, and per-row demo labels', () => {
   const target = { ...companyData, totalDebt: 50, netDebt: null, enterpriseValue: null,
     cashAndCashEquivalents: null, financials: [{ revenue: 200 }] };
-  const workbook = (company) => buildValuationWorkbook({ companyData: company }).Sheets.Comps;
-  expect(workbook(target).D3.v).toBe(target.marketCap);
-  expect(workbook(target).U3.v).toBe('Estimated');
-  expect(workbook(target).A5.v).toMatch(/estimated EV uses market cap/i);
-  expect(workbook({ ...target, cashAndEquivalents: 25 }).D3.v).toBe(target.marketCap + 25);
-  expect(workbook({ ...target, netDebt: 75 }).S3.v).toBe(75);
-  expect(workbook({ ...target, enterpriseValue: 1234 }).T3.v).toBe(1234);
-});
-
-test('labels only demo peers as demo in the workbook', () => {
+  const read = (companyData) => sheets({ companyData, dcfResults: null }).getWorksheet('Comps');
+  expect(read(target).getCell('D5').result).toBe(target.marketCap);
+  expect(read(target).getCell('U5').value).toBe('Estimated');
+  expect(read(target).getCell('A7').value).toMatch(/estimated EV uses market cap/i);
+  expect(read({ ...target, cashAndEquivalents: 25 }).getCell('D5').result).toBe(target.marketCap + 25);
+  expect(read({ ...target, netDebt: 75 }).getCell('S5').value).toBe(75);
+  expect(read({ ...target, enterpriseValue: 1234 }).getCell('T5').value).toBe(1234);
   const comps = [{ ...buildDemoCompData('DEMO'), isDemo: true }, buildDemoCompData('LIVE')];
-  const { Sheets } = buildValuationWorkbook({ ...params, comps });
-  expect(Sheets.Comps.A4.v).toBe('DEMO Corp (Demo)');
-  expect(Sheets.Comps.A5.v).toBe('LIVE Corp');
+  const peers = sheets({ comps }).getWorksheet('Comps');
+  expect(peers.getCell('A6').value).toBe('DEMO Corp (Demo)');
+  expect(peers.getCell('A7').value).toBe('LIVE Corp');
 });
 
-test('includes the target alone without peers and marks missing DCF data unavailable', () => {
-  const { Sheets } = buildValuationWorkbook({ ...params, companyData: { ...companyData, financials: [] }, dcfResults: null });
-  expect(Sheets.Summary.B7).toBeUndefined();
-  expect(Sheets['DCF Model'].A2.v).toMatch(/unavailable/i);
-  expect(Sheets.Sensitivity.A2.v).toMatch(/unavailable/i);
-  expect(Sheets.Comps.A3.v).toMatch(/target/i);
-  expect(Sheets.Comps.G3.v).toBe('');
-  expect(Sheets.Comps.G4).toBeUndefined();
-});
-
-test('includes each partial-statement warning in the workbook summary', () => {
+test('handles empty inputs, suppresses cross-currency upside, and includes partial-data warnings', () => {
+  const workbook = sheets({ companyData: { ...companyData, financials: [] }, dcfResults: null });
+  expect(workbook.getWorksheet('P&L Summary').getCell('A2').value).toMatch(/no historical/i);
+  expect(workbook.getWorksheet('DCF Model').getCell('A2').value).toMatch(/unavailable/i);
+  expect(workbook.getWorksheet('Sensitivity').getCell('A4').value).toMatch(/unavailable/i);
+  expect(workbook.getWorksheet('Football Field').getCell('B5').value).toBeNull();
+  const peers = workbook.getWorksheet('Comps');
+  expect(peers.getCell('A5').value).toMatch(/target/i);
+  expect(peers.getCell('G5').result).toBe('');
+  expect(peers.getCell('G6').value).toBeNull();
   const dataWarnings = ['Balance sheet data was unavailable.', 'Cash flow statement data was unavailable.'];
-  const { Sheets } = buildValuationWorkbook({ ...params, dataWarnings });
-  const text = XLSX.utils.sheet_to_csv(Sheets.Summary);
-  expect(text).toContain('PARTIAL FINANCIAL STATEMENTS');
-  dataWarnings.forEach((warning) => expect(text).toContain(warning));
+  const cover = sheets({ companyData: { ...companyData, quoteCurrency: 'EUR' }, dataWarnings }).getWorksheet('Cover');
+  expect(cover.getCell('B11').value).toMatch(/currencies differ/);
+  expect(cover.getCell('A14').value).toBe('PARTIAL FINANCIAL STATEMENTS');
+  expect(cover.getCell('A15').value).toBe(dataWarnings[0]);
+  expect(cover.getCell('A16').value).toBe(dataWarnings[1]);
+  expect(buildValuationWorkbook().worksheets).toHaveLength(7);
+});
+
+test('downloads the generated bytes with the Excel filename and cleans up the object URL', async () => {
+  const mockedUrl = URL;
+  const create = mockedUrl.createObjectURL;
+  const revoke = mockedUrl.revokeObjectURL;
+  const file = jest.fn();
+  const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () { file(this.download, this.href); });
+  mockedUrl.createObjectURL = jest.fn(() => 'blob:valuation');
+  mockedUrl.revokeObjectURL = jest.fn();
+  try {
+    await exportValuationExcel(params);
+    expect(file).toHaveBeenCalledWith('ACME_Valuation_Model.xlsx', 'blob:valuation');
+    const [[blob]] = mockedUrl.createObjectURL.mock.calls;
+    expect(blob.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(blob.size).toBeGreaterThan(1000);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    expect(mockedUrl.revokeObjectURL).toHaveBeenCalledWith('blob:valuation');
+  } finally {
+    click.mockRestore();
+    mockedUrl.createObjectURL = create;
+    mockedUrl.revokeObjectURL = revoke;
+  }
 });

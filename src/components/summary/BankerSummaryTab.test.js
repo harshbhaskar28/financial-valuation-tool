@@ -14,6 +14,13 @@ test('renders the two tables and synchronizes line item and commentary filters',
   const pnl = screen.getByRole('table', { name: 'P&L Summary (Down to EBITDA)' });
   const fcf = screen.getByRole('table', { name: 'Free Cash Flow Summary' });
   expect(within(pnl).getByRole('columnheader', { name: 'YoY' })).toBeInTheDocument();
+  expect(within(pnl).getByRole('columnheader', { name: 'CAGR' })).toBeInTheDocument();
+  const revenueRow = within(pnl).getByRole('row', { name: /^Revenue / });
+  expect(within(revenueRow).getAllByRole('cell').at(-1)).toHaveTextContent(/%/);
+  const grossMarginRow = within(pnl).getByRole('row', { name: /^Gross Margin / });
+  expect(within(grossMarginRow).getAllByRole('cell').at(-1)).toHaveTextContent('—');
+  expect(within(revenueRow).getByRole('button')).toHaveTextContent('1');
+  expect(screen.getByRole('heading', { name: 'Revenue', exact: true })).toHaveTextContent('1');
   expect(within(fcf).getByRole('rowheader', { name: 'Free Cash Flow' })).toBeInTheDocument();
   expect(screen.getByText('Illustrative Demo Data', { selector: 'div > span' })).toBeInTheDocument();
   fireEvent.click(within(pnl).getByRole('button', { name: 'Revenue', exact: true }));

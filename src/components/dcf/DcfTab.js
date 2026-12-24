@@ -3,6 +3,7 @@ import {
   buildDefaultScenarios, calculateScenarioSummary, resizeAssumptionsForHorizon
 } from '../../utils/valuation/dcf';
 import AlertBanner from '../common/AlertBanner';
+import DcfCommentaryPanel from './DcfCommentaryPanel';
 import DriversTable from './DriversTable';
 import ReverseDcfCard from './ReverseDcfCard';
 import SensitivityHeatmaps from './SensitivityHeatmaps';
@@ -65,8 +66,8 @@ function ValuationCards({ results, currentPrice }) {
           <article key={key} className={panelClass}>
             <h3 className="text-lg font-semibold">{label} Valuation</h3>
             <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg bg-forest-soft p-3">
-              <div><p className="text-xs font-medium text-forest">Fair Value per Share</p><p className="text-2xl font-semibold text-forest">{currency(price)}</p></div>
-              <div><p className="text-xs font-medium text-slate-600">Upside / Downside</p><p className={upside > 0 ? 'font-semibold text-emerald-800' : upside < 0 ? 'font-semibold text-rose-800' : 'font-semibold'}>{percent(upside)}</p></div>
+              <div><p className="text-xs font-medium text-forest">Model-Implied Value per Share</p><p className="text-2xl font-semibold text-forest">{currency(price)}</p></div>
+              <div><p className="text-xs font-medium text-slate-600">Difference vs. Market</p><p className={upside > 0 ? 'font-semibold text-emerald-800' : upside < 0 ? 'font-semibold text-rose-800' : 'font-semibold'}>{percent(upside)}</p></div>
               <div><p className="text-xs font-medium text-slate-600">Market Price</p><p className="font-semibold">{currency(hasMarketPrice ? currentPrice : null)}</p></div>
             </div>
             <h4 className="mt-4 text-sm font-semibold">Enterprise-to-Equity Bridge ($M)</h4>
@@ -219,7 +220,7 @@ export default function DcfTab({ active = true, companyData, dcfAssumptions, onA
           </div>
         </div>
         <div className="mt-4 rounded-lg bg-slate-50 p-3 tabular-nums">
-          <h3 className="text-sm font-semibold">Probability-Weighted Expected Fair Value</h3>
+          <h3 className="text-sm font-semibold">Probability-Weighted Model-Implied Value</h3>
           <p role="status" className="mt-1 text-sm text-slate-600">
             Exit Multiple <strong className="mr-4 text-slate-900">{currency(summary.weightedFairValueExitMultiple)}</strong>
             Perpetuity <strong className="text-slate-900">{currency(summary.weightedFairValuePerpetuity)}</strong>
@@ -266,6 +267,8 @@ export default function DcfTab({ active = true, companyData, dcfAssumptions, onA
       <WaccBuilder disabled={loading} onApply={(wacc) => update({ wacc })} />
       <DriversTable assumptions={assumptions} edits={dcfAssumptions} years={projections.map(({ year }) => year)} onChange={update} disabled={loading} />
       <ForecastTables results={results} />
+      <DcfCommentaryPanel companyData={companyData} results={results} scenarios={summary.scenarios}
+        selectedCase={selected} aiAssumptionsStatus={aiAssumptionsStatus} />
       <ReverseDcfCard companyData={companyData} assumptions={assumptions} />
       <SensitivityHeatmaps companyData={companyData} assumptions={assumptions} />
     </div>
