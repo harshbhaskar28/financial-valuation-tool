@@ -4,7 +4,7 @@ import { formatCurrency, formatPercent } from '../../utils/formatters';
 export const CustomTooltip = ({ active, payload, label }) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-white p-3 border border-gray-300 rounded-lg shadow-lg">
+      <div className="workspace-card p-3">
         <p className="font-semibold mb-2">{`Year ${label}`}</p>
         {payload.map((entry, index) => (
           <p key={index} style={{ color: entry.color }} className="text-sm">
@@ -20,7 +20,7 @@ export const CustomTooltip = ({ active, payload, label }) => {
 export const MarginTooltip = ({ active, payload, label }) => {
   if (active && payload && payload.length) {
     return (
-      <div className="bg-white p-3 border border-gray-300 rounded-lg shadow-lg">
+      <div className="workspace-card p-3">
         <p className="font-semibold mb-2">{`Year ${label}`}</p>
         {payload.map((entry, index) => (
           <p key={index} style={{ color: entry.color }} className="text-sm">

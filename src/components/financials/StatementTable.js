@@ -71,7 +71,7 @@ export function ExplorerControls({ label, options, value, onChange }) {
           aria-pressed={value === key}
           disabled={disabled}
           onClick={() => onChange(key)}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium focus-visible:outline-blue-600 disabled:opacity-40 ${value === key ? 'bg-white text-blue-800 shadow-sm' : 'text-slate-600 hover:text-blue-800'}`}
+          className={`rounded-md px-3 py-1.5 text-sm font-medium focus-visible:outline-forest-accent disabled:opacity-40 ${value === key ? 'bg-white text-forest shadow-sm' : 'text-slate-600 hover:text-forest'}`}
         >{text}</button>
       ))}
     </div>
@@ -109,7 +109,7 @@ export default function StatementTable({ data, periods }) {
   };
 
   return (
-    <section aria-label="Financial statements" className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+    <section aria-label="Financial statements" className="workspace-card p-4 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <ExplorerControls
           label="Statement" options={Object.entries(statements).map(([key, { label }]) => [key, label])}
@@ -131,7 +131,7 @@ export default function StatementTable({ data, periods }) {
         <p className="py-4 text-sm text-slate-600">No financial statements were reported for this view.</p>
       ) : (
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`${label} table scroll area`}>
-          <table className="w-full whitespace-nowrap text-sm">
+          <table className="workspace-table w-full whitespace-nowrap text-sm">
             <caption className="sr-only">{label}</caption>
             <thead className="border-b border-slate-200 bg-slate-100 text-slate-700">
               <tr>
@@ -143,7 +143,7 @@ export default function StatementTable({ data, periods }) {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map(([field, name, style]) => (
-                <tr key={field} className={style === 'total' ? 'bg-blue-50/70 font-semibold text-slate-900' : 'text-slate-700'}>
+                <tr key={field} className={style === 'total' ? 'bg-forest-soft/70 font-semibold text-slate-900' : 'text-slate-700'}>
                   <th scope="row" className={`p-3 text-left ${style === 'sub' ? 'pl-7 font-normal' : 'font-medium'}`}>{name}</th>
                   {columns.map(({ period, prior }) => (
                     <td key={`${period.period}-${period.date}`} className="p-3 text-right font-mono tabular-nums">{cell(period, prior, field)}</td>

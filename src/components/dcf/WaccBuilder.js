@@ -13,7 +13,7 @@ export default function WaccBuilder({ disabled, onApply }) {
   const result = calculateCapmWacc(inputs);
   return (
     <details className={panelClass}>
-      <summary className="cursor-pointer text-lg font-semibold">CAPM WACC Builder</summary>
+      <summary className="cursor-pointer text-lg font-bold text-forest">CAPM WACC Builder</summary>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {FIELDS.map(([key, label]) => (
           <label key={key} className="space-y-1 text-sm font-medium">
@@ -32,9 +32,9 @@ export default function WaccBuilder({ disabled, onApply }) {
       <div className="mt-4 flex flex-wrap items-center gap-4 rounded-lg bg-slate-50 p-3 text-sm">
         <span>Cost of equity <strong>{percent(result.costOfEquity, 2)}</strong></span>
         <span>After-tax cost of debt <strong>{percent(result.afterTaxCostOfDebt, 2)}</strong></span>
-        <span>WACC <strong className="text-blue-700">{percent(result.wacc, 2)}</strong></span>
+        <span>WACC <strong className="text-forest">{percent(result.wacc, 2)}</strong></span>
         <button
-          className="rounded-md bg-blue-700 px-3 py-2 font-semibold text-white disabled:opacity-50"
+          className="action-primary"
           type="button"
           disabled={disabled || result.wacc === null}
           onClick={() => onApply(result.wacc)}

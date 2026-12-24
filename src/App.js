@@ -4,10 +4,12 @@ import CompsTab from './components/comps/CompsTab';
 import DcfTab from './components/dcf/DcfTab';
 import { useAnalyst } from './components/financials/AiMemoPanel';
 import FinancialsTab from './components/financials/FinancialsTab';
+import CompanyContext from './components/layout/CompanyContext';
 import Header from './components/layout/Header';
 import TabNav from './components/layout/TabNav';
 import CompanySearchTab from './components/search/CompanySearchTab';
 import BankerSummaryTab from './components/summary/BankerSummaryTab';
+import ExecutiveVerdict from './components/valuation/ExecutiveVerdict';
 import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
@@ -133,10 +135,11 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 p-3 sm:p-6">
+    <div className="min-h-screen px-3 pb-10 pt-4 sm:px-6 sm:pt-6">
       <div className="max-w-7xl mx-auto">
         <Header
           companyData={companyData}
+          showExports={activeTab !== 'search'}
           onExportCsv={dcfAvailable ? () => handleExport('CSV', () => exportValuationCsv(companyData, calculateDCF(companyData, dcfAssumptions))) : undefined}
           onExportExcel={() => handleExport('Excel', async () => {
             const { exportValuationExcel } = await import('./utils/export/excelExport');
@@ -147,6 +150,7 @@ export default function App() {
             exportValuationPdf(getExportParams());
           })}
         />
+        {companyData && <CompanyContext company={companyData} />}
         <TabNav activeTab={activeTab} hasCompany={Boolean(companyData)} onTabChange={setActiveTab} />
         <main className="break-words">
           {notification && (
@@ -182,7 +186,15 @@ export default function App() {
               loading={loading || loadingComparable}
               recentTickers={recentTickers}
               aiAssumptionsStatus={aiAssumptionsStatus}
-            />
+            >
+              {companyData && (
+                <ExecutiveVerdict
+                  key={companyData.ticker} company={companyData} analyst={analyst} loading={loading}
+                  dcfAvailable={dcfAvailable} dcfAssumptions={dcfAssumptions} comps={comps}
+                  historicalBands={historicalBands} onTabChange={setActiveTab}
+                />
+              )}
+            </CompanySearchTab>
           )}
           {activeTab === 'financials' && companyData && (
             <FinancialsTab

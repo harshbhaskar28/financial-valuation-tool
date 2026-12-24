@@ -2,16 +2,53 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@layer base {
+  :root {
+    color-scheme: light;
+    --workspace-line: theme('colors.line');
+    --workspace-focus: theme('colors.forest.accent');
+  }
+
+  body {
+    @apply bg-canvas font-sans text-ink antialiased;
+  }
+
+  table, input[type='number'] {
+    @apply tabular-nums;
+  }
+
+  :where(button, input, select, a, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--workspace-focus);
+    outline-offset: 3px;
+  }
+
+  button:disabled {
+    @apply cursor-not-allowed;
+  }
 }
 
-code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
+@layer components {
+  .workspace-card {
+    @apply min-w-0 rounded-xl border border-line bg-white shadow-workspace;
+  }
+
+  .eyebrow {
+    @apply text-xs font-bold uppercase tracking-widest text-forest;
+  }
+
+  .action-primary, .action-secondary {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50;
+  }
+
+  .action-primary {
+    @apply border-forest bg-forest text-white enabled:hover:border-forest-strong enabled:hover:bg-forest-strong;
+  }
+
+  .action-secondary {
+    @apply border-line bg-white text-ink enabled:hover:bg-gray-100;
+  }
+
+  .workspace-table tbody tr:hover {
+    @apply bg-gray-100/70;
+  }
 }

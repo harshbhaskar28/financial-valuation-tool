@@ -48,9 +48,9 @@ export default function RatioDashboard({ latest, prior, currency }) {
           </p>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {groups.map(([title, rows]) => (
-              <section key={title} className="rounded-xl border border-slate-200 bg-white p-4">
+              <section key={title} className="workspace-card p-4">
                 <h4 className="mb-2 font-semibold text-slate-900">{title}</h4>
-                <table className="w-full text-sm">
+                <table className="workspace-table w-full text-sm">
                   <caption className="sr-only">{title}</caption>
                   <thead className="text-xs text-slate-600">
                     <tr>

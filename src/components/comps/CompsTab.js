@@ -23,7 +23,7 @@ function TradingScatter({ target, comps }) {
   const peers = comps.filter(hasPoint);
   const targetPoints = hasPoint(target) ? [target] : [];
   return (
-    <section className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+    <section className="workspace-card p-4 sm:p-6">
       <div className="flex flex-wrap justify-between gap-3 mb-4">
         <h3 className="font-semibold">Growth / Margin vs Multiple</h3>
         <div className="flex flex-wrap gap-3 text-sm">
@@ -39,13 +39,13 @@ function TradingScatter({ target, comps }) {
         <div role="img" aria-label={`${PERCENT_METRICS[xMetric]} versus ${MULTIPLE_LABELS[yMetric]} for the target and available peers. See the trading multiples table for data.`}>
           <ResponsiveContainer width="100%" height={310}>
             <ScatterChart margin={{ top: 10, right: 25, bottom: 10 }}>
-              <CartesianGrid strokeDasharray="3 3" />
+              <CartesianGrid stroke="#E5E0D8" strokeDasharray="3 3" />
               <XAxis type="number" dataKey={xMetric} name={PERCENT_METRICS[xMetric]} domain={['dataMin', 'dataMax']} tickFormatter={percentage} />
               <YAxis type="number" dataKey={yMetric} name={MULTIPLE_LABELS[yMetric]} tickFormatter={multiple} />
               <Tooltip content={({ active, payload }) => {
                 const row = payload?.[0]?.payload;
                 return active && row ? (
-                  <div className="bg-white rounded-lg border p-3 shadow text-sm">
+                  <div className="workspace-card p-3 text-sm tabular-nums">
                     <strong>{row.ticker}{row.isDemo ? ' · Demo' : ''}</strong>
                     <p>{PERCENT_METRICS[xMetric]}: {percentage(row[xMetric])}</p>
                     <p>{MULTIPLE_LABELS[yMetric]}: {multiple(row[yMetric])}</p>
@@ -53,8 +53,8 @@ function TradingScatter({ target, comps }) {
                 ) : null;
               }} />
               <Legend />
-              <Scatter name="Peers" data={peers} fill="#0f766e" />
-              <Scatter name="Target" data={targetPoints} fill="#2563eb" shape="diamond" />
+              <Scatter name="Peers" data={peers} fill="#0F766E" />
+              <Scatter name="Target" data={targetPoints} fill="#166534" shape="diamond" />
             </ScatterChart>
           </ResponsiveContainer>
         </div>
@@ -95,14 +95,14 @@ export default function CompsTab({ companyData, comps, compTicker, loading, onTi
 
   return (
     <div className="space-y-6">
-      <section className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+      <section className="workspace-card p-4 sm:p-6">
         <h2 className="text-xl font-semibold mb-2">Comparable Companies Analysis</h2>
         <p className="text-sm text-gray-600 mb-5">Benchmark the target against its peers using the latest annual financials.</p>
-        <div className="bg-blue-50 rounded-lg border border-blue-100 p-4 mb-4">
+        <div className="bg-forest-soft rounded-lg border border-forest-line p-4 mb-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">Suggested Peers</h3>
             {availablePeers.length > 0 && (
-              <button type="button" className="text-sm font-semibold text-blue-700 disabled:opacity-50" disabled={loading}
+              <button type="button" className="text-sm font-semibold text-forest disabled:opacity-50" disabled={loading}
                 onClick={() => onAddComparables(availablePeers.map(({ symbol }) => symbol))}>Load All Suggested</button>
             )}
           </div>
@@ -114,7 +114,7 @@ export default function CompsTab({ companyData, comps, compTicker, loading, onTi
             <div className="flex flex-wrap gap-2 mt-3">
               {availablePeers.map(({ symbol, name }) => (
                 <button key={symbol} type="button" title={name || undefined} disabled={loading} onClick={() => onAddComparables([symbol])}
-                  className="rounded-full border border-blue-200 bg-white px-3 py-1 text-sm font-semibold text-blue-800 hover:border-blue-500 disabled:opacity-50">
+                  className="rounded-full border border-forest-line bg-white px-3 py-1 text-sm font-semibold text-forest hover:border-forest-accent disabled:opacity-50">
                   {symbol}
                 </button>
               ))}
@@ -127,19 +127,19 @@ export default function CompsTab({ companyData, comps, compTicker, loading, onTi
         <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <input aria-label="Comparable ticker" type="text" placeholder="Enter comp ticker (e.g., GOOGL, META)"
             value={compTicker} disabled={loading} onChange={(event) => onTickerChange(event.target.value.toUpperCase())}
-            className="flex-1 min-w-0 sm:min-w-48 px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
+            className="flex-1 min-w-0 sm:min-w-48 px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-forest-accent" />
           <button type="submit" disabled={!compTicker.trim() || loading}
-            className="px-5 py-2.5 bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-50 font-medium">
+            className="px-5 py-2.5 bg-forest text-white rounded-lg hover:bg-forest-strong disabled:opacity-50 font-medium">
             Add Comparable
           </button>
         </form>
         {loading && <p className="mt-2 text-sm text-gray-600" role="status">Loading comparables…</p>}
       </section>
 
-      <section className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+      <section className="workspace-card p-4 sm:p-6">
         <h3 className="font-semibold mb-3">Institutional Trading Multiples</h3>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm whitespace-nowrap tabular-nums">
+          <table className="workspace-table w-full text-sm whitespace-nowrap tabular-nums">
             <thead className="bg-gray-50">
               <tr>
                 <th scope="col" className="text-left p-3">Company</th>
@@ -149,7 +149,7 @@ export default function CompsTab({ companyData, comps, compTicker, loading, onTi
             </thead>
             <tbody className="divide-y divide-gray-100">
               {[target, ...comps].map((row, index) => (
-                <tr key={row.ticker} className={index === 0 ? 'bg-blue-50 font-semibold' : 'hover:bg-gray-50'}>
+                <tr key={row.ticker} className={index === 0 ? 'bg-forest-soft font-semibold' : 'hover:bg-gray-50'}>
                   <th scope="row" className="text-left p-3">
                     <span>{row.name}</span>
                     <span className="block text-xs text-gray-600">{row.ticker}{index === 0 ? ' · Target' : ''}{row.isDemo ? ' · Demo' : ''}</span>
@@ -186,13 +186,13 @@ export default function CompsTab({ companyData, comps, compTicker, loading, onTi
         <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Target trading multiples and implied valuation are unavailable because the reporting and quote currencies differ.</p>
       )}
       {comps.length > 0 && implied && (
-        <section className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+        <section className="workspace-card p-4 sm:p-6">
           <h3 className="font-semibold mb-2">Implied Valuation from Comps</h3>
           <p className="text-sm text-gray-600 mb-4">Peer multiples applied to the target, in dollars per share and upside/downside versus its current price.
             {target.netDebt === null && ' Net debt is unavailable; EV-based valuations assume a zero adjustment.'}
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm whitespace-nowrap tabular-nums">
+            <table className="workspace-table w-full text-sm whitespace-nowrap tabular-nums">
               <thead className="bg-gray-50"><tr>
                 {['Method', '25th Percentile', 'Median', '75th Percentile'].map((label, index) => (
                   <th key={label} scope="col" className={index ? 'text-right p-3' : 'text-left p-3'}>{label}</th>

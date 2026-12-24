@@ -5,8 +5,8 @@ const multiple = (value) => Number.isFinite(value) ? `${Number(value.toFixed(2))
 
 function cellTone(price, marketPrice) {
   if (price === null || !Number.isFinite(marketPrice) || marketPrice <= 0) return 'bg-slate-100 text-slate-700';
-  if (price > marketPrice) return 'bg-emerald-100 text-emerald-900';
-  if (price < marketPrice) return 'bg-rose-100 text-rose-900';
+  if (price > marketPrice) return 'bg-forest-soft text-forest';
+  if (price < marketPrice) return 'bg-rose-50 text-negative';
   return 'bg-slate-100 text-slate-900';
 }
 
@@ -14,7 +14,7 @@ function Heatmap({ companyData, assumptions, mode, title, columnLabel, formatCol
   const { rowValues, colValues, matrix } = generateSensitivityGrid(companyData, assumptions, mode);
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-center text-sm">
+      <table className="workspace-table w-full text-center text-sm">
         <caption className="mb-2 text-left font-semibold">{title}</caption>
         <thead className="bg-slate-50 text-slate-700">
           <tr>
@@ -31,7 +31,7 @@ function Heatmap({ companyData, assumptions, mode, title, columnLabel, formatCol
                 return (
                   <td
                     key={j}
-                    className={`border-2 border-white p-2 tabular-nums ${cellTone(price, companyData.currentPrice)} ${center ? 'font-bold ring-2 ring-inset ring-blue-700' : ''}`}
+                    className={`border-2 border-white p-2 tabular-nums ${cellTone(price, companyData.currentPrice)} ${center ? 'font-bold ring-2 ring-inset ring-forest-accent' : ''}`}
                   >
                     {currency(price)}
                     {center && <span className="sr-only"> (active case)</span>}
@@ -51,7 +51,7 @@ export default function SensitivityHeatmaps({ companyData, assumptions }) {
     <section className={panelClass}>
       <h3 className="text-lg font-semibold">Two-Way Sensitivity</h3>
       <p className="mb-4 text-sm text-slate-600">
-        Fair value per share. The outlined cell is the active case; green is above and red below the current price.
+        Model-implied value per share. The outlined cell is the active case; green is above and red below the current price.
         Perpetuity requires WACC above terminal growth.
       </p>
       <div className="grid gap-5 xl:grid-cols-2">

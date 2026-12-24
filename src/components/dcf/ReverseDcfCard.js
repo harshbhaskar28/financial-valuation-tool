@@ -22,9 +22,9 @@ export default function ReverseDcfCard({ companyData, assumptions }) {
         Constant annual revenue growth needed to match the current price of {currency(result.targetPrice)}, holding other drivers fixed.
       </p>
       <dl className="mt-4 grid grid-cols-2 gap-3">
-        <div className="rounded-lg bg-blue-50 p-3">
+        <div className="rounded-lg bg-forest-soft p-3">
           <dt className="text-sm text-slate-700">Market-Implied Revenue Growth</dt>
-          <dd className="mt-1 text-xl font-semibold text-blue-900">{percent(result.impliedGrowthRate, 2)}</dd>
+          <dd className="mt-1 text-xl font-semibold text-forest">{percent(result.impliedGrowthRate, 2)}</dd>
         </div>
         <div className="rounded-lg bg-slate-50 p-3">
           <dt className="text-sm text-slate-700">Model Average Growth</dt>

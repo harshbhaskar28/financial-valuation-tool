@@ -11,6 +11,7 @@ test('shows the target against the current price and analyst consensus', () => {
   renderCard(normalizeConsensus({
     mean: 150, median: 155, high: 180, low: 90, analystCount: 12, currency: 'USD', source: 'yahoo'
   }, 'USD'));
+  expect(screen.getByRole('heading', { name: 'Model-Implied Value' })).toBeInTheDocument();
   expect(screen.getByText('20.0% upside')).toBeInTheDocument();
   expect(screen.getByText('50.0% upside')).toBeInTheDocument();
   expect(screen.getByText('20.0% below')).toBeInTheDocument();
@@ -20,7 +21,7 @@ test('shows the target against the current price and analyst consensus', () => {
 test('shows a clean unavailable state without consensus data', () => {
   renderCard(null);
   expect(screen.getByText('No analyst consensus target was provided for this company.')).toBeInTheDocument();
-  expect(screen.queryByText(/Our target is/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Model-implied value is/)).not.toBeInTheDocument();
 });
 
 test('rejects missing, non-positive and mismatched-currency consensus payloads', () => {
