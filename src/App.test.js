@@ -437,7 +437,7 @@ test('does not present DCF or target trading multiples in mismatched currencies'
   };
   global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
     profile: { name: 'Dual Currency Co' },
-    quote: { price: 25, currency: 'USD', sharesOutstanding: 10e6, marketCap: 250e6 },
+    quote: { price: 25, currency: 'USD', sharesOutstanding: 10e6, marketCap: 250e6, enterpriseValue: 300e6 },
     financials: { currency: 'EUR', annual: [period], quarterly: [], ltm: null }
   }) });
 
@@ -454,6 +454,7 @@ test('does not present DCF or target trading multiples in mismatched currencies'
   await screen.findByText('Target trading multiples and implied valuation are unavailable because the reporting and quote currencies differ.');
   const row = within(screen.getByRole('row', { name: /Dual Currency Co.*Target/ }));
   expect(row.getByRole('cell', { name: '$250' })).toBeInTheDocument();
+  expect(row.getByRole('cell', { name: '$300' })).toBeInTheDocument();
   expect(row.getByRole('cell', { name: 'EUR 120' })).toBeInTheDocument();
   expect(row.getAllByRole('cell').slice(5, 10).map((cell) => cell.textContent)).toEqual(Array(5).fill('—'));
   userEvent.click(screen.getByRole('button', { name: 'Football Field' }));

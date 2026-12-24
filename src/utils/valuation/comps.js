@@ -38,24 +38,25 @@ export const priceUpside = (price, currentPrice) =>
   Number.isFinite(price) && positive(currentPrice) ? (price / currentPrice - 1) * 100 : null;
 
 export const calculateTargetCompsRow = (companyData) => {
-  const { financials = [], ticker, name, marketCap } = companyData;
+  const { financials = [], ticker, name, marketCap, enterpriseValue: quoteEnterpriseValue } = companyData;
   const latest = financials[financials.length - 1] || {};
   const prior = financials[financials.length - 2] || {};
   const netDebt = calculateNetDebt(companyData);
   const currencyMismatch = hasCurrencyMismatch(companyData);
-  const enterpriseValue = currencyMismatch ? null : netDebt === null && Number.isFinite(companyData.enterpriseValue)
-    ? companyData.enterpriseValue : calculateEnterpriseValue({ marketCap, totalDebt: netDebt });
+  const useQuoteEnterpriseValue = (currencyMismatch || netDebt === null) && Number.isFinite(quoteEnterpriseValue);
+  const enterpriseValue = useQuoteEnterpriseValue ? quoteEnterpriseValue
+    : currencyMismatch ? null : calculateEnterpriseValue({ marketCap, totalDebt: netDebt });
   const { revenue, ebitda, fcf } = latest;
   const ebit = latest.ebit ?? companyData.ebit;
   const netIncome = latest.netIncome ?? companyData.netIncome;
   return {
     ticker, name, marketCap, enterpriseValue, netDebt, revenue, ebitda, ebit, netIncome, fcf,
-    evEstimated: companyData.evEstimated ?? (netDebt === null && !Number.isFinite(companyData.enterpriseValue)),
+    evEstimated: !currencyMismatch && (companyData.evEstimated ?? (netDebt === null && !useQuoteEnterpriseValue)),
     revenueGrowth: percentage(ratio(Number.isFinite(revenue) ? revenue - prior.revenue : null, prior.revenue)),
     ebitdaMargin: percentage(ratio(ebitda, revenue)),
-    evRevenue: ratio(enterpriseValue, revenue),
-    evEbitda: ratio(enterpriseValue, ebitda),
-    evEbit: ratio(enterpriseValue, ebit),
+    evRevenue: currencyMismatch ? null : ratio(enterpriseValue, revenue),
+    evEbitda: currencyMismatch ? null : ratio(enterpriseValue, ebitda),
+    evEbit: currencyMismatch ? null : ratio(enterpriseValue, ebit),
     pe: currencyMismatch ? null : ratio(marketCap, netIncome),
     pFcf: currencyMismatch ? null : ratio(marketCap, fcf)
   };
