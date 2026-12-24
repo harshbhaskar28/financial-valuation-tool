@@ -74,6 +74,7 @@ function Chat({ companyData, dcfAssumptions, dcfAvailable, comps = [], isDemoDat
   const [error, setError] = useState(null);
   const toggle = useRef(null);
   const transcript = useRef(null);
+  const panel = useRef(null);
   const panelId = useId();
   const headingId = useId();
   const open = inline ? inlineOpen : floatingOpen;
@@ -114,15 +115,19 @@ function Chat({ companyData, dcfAssumptions, dcfAvailable, comps = [], isDemoDat
   return (
     <>
       <button ref={toggle} type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
-        onClick={() => open ? close() : setOpen(true)}
+        onClick={() => {
+          if (inline && open) panel.current?.focus();
+          else if (open) close();
+          else setOpen(true);
+        }}
         className={`${button} fixed bottom-4 right-4 z-40 flex items-center gap-2 shadow-lg sm:bottom-6 sm:right-6`}>
         <MessageSquare size={17} aria-hidden="true" /> Ask about {companyData.ticker}
       </button>
       {open && (
-        <section id={panelId} aria-labelledby={headingId} onKeyDown={(event) => {
+        <section ref={panel} id={panelId} tabIndex={-1} aria-labelledby={headingId} onKeyDown={(event) => {
           if (event.key === 'Escape') close();
         }} className={`flex min-h-0 flex-col overflow-hidden rounded-xl border border-indigo-200 bg-slate-50 ${inline
-          ? 'mt-4'
+          ? 'mb-16 mt-4'
           : 'fixed bottom-16 left-4 right-4 z-50 max-h-[min(36rem,calc(100dvh-5rem))] shadow-xl sm:bottom-20 sm:left-auto sm:right-6 sm:w-[28rem]'}`}>
           <div className="flex shrink-0 items-start justify-between gap-3 border-b border-indigo-100 bg-white p-4">
             <div>
