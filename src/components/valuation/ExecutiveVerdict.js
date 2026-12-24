@@ -1,14 +1,20 @@
 import React from 'react';
 import { ArrowRight, Calculator, ChartNoAxesCombined, DollarSign, FileSpreadsheet, FileText, Table2 } from 'lucide-react';
 import { buildBankThesisRisks, buildFallbackDriverCommentary } from '../../utils/financials/driverSummary';
+import { computeCommonSize } from '../../utils/financials/ratios';
 import { formatMultiple, formatNullablePercent, formatSignedCurrency, hasCurrencyMismatch } from '../../utils/formatters';
 import { computeBankMetrics, isBankCompany } from '../../utils/valuation/bankValuation';
+import { calculateNetDebt } from '../../utils/valuation/comps';
 import { buildPriceTarget } from '../../utils/valuation/priceTarget';
 import AiMemoPanel from '../financials/AiMemoPanel';
 import PriceTargetCard from './PriceTargetCard';
-import { buildValuationSummary } from './ValuationSummaryTab';
+import RevenueBenchmarkBasis from './RevenueBenchmarkBasis';
 
 const riskMetrics = { revenue: 'Revenue YoY', costAndMargin: 'EBITDA margin YoY', workingCapital: 'Increase in operating NWC', capexAndFcf: 'Free cash flow YoY' };
+const marginRisk = (label, income, marginLabel, amount) => {
+  const margin = computeCommonSize(amount, income.revenue);
+  return { label, value: margin === null ? null : `${marginLabel} ${formatNullablePercent(margin)}` };
+};
 const deepDives = [
   ['dcf', 'DCF Model', 'Edit assumptions and stress-test scenarios.', Calculator],
   ['financials', 'Financials', 'Explore the full income, balance sheet, and cash flow statements.', FileText],
@@ -19,20 +25,20 @@ const deepDives = [
 ];
 
 export default function ExecutiveVerdict({
-  company, analyst, loading, dcfAvailable, dcfAssumptions, comps, historicalBands, onTabChange,
+  company, analyst, loading, valuation, dcfActive, comps, onTabChange,
   isDemoData, assumptionsSource, editedAssumptions, chatSlotRef
 }) {
   const mismatch = hasCurrencyMismatch(company);
   const consensus = company.consensus ?? null;
   const isBank = isBankCompany(company);
-  const { priceTarget, effectiveDcfAssumptions, bankMetrics } = mismatch || loading
-    ? { priceTarget: buildPriceTarget({ currentPrice: company.currentPrice, consensus, isBank, includeComps: comps.length > 0 }),
-      bankMetrics: isBank ? computeBankMetrics(company) : null }
-    : buildValuationSummary({ companyData: company, dcfAvailable, dcfAssumptions, comps, historicalBands });
+  const { priceTarget, effectiveDcfAssumptions, bankMetrics } = valuation
+    ?? { priceTarget: buildPriceTarget({ currentPrice: company.currentPrice, consensus, isBank, includeComps: comps.length > 0 }),
+      bankMetrics: isBank ? computeBankMetrics(company) : null };
   const activeGroups = priceTarget.groups.filter(({ methodCount }) => methodCount > 0);
-  const dcfActive = activeGroups.some(({ id }) => id === 'dcf');
   const compsActive = activeGroups.some(({ id }) => id === 'comps');
-  const usesModelAssumptions = dcfActive || activeGroups.some(({ id }) => id === 'secondary');
+  const revenueMultiple = valuation?.data.rows.some(({ id }) => id === 'benchmark-evRevenue');
+  const usesModelAssumptions = dcfActive || activeGroups.some(({ id, methodCount }) =>
+    id === 'secondary' && methodCount > Number(Boolean(revenueMultiple)));
   const baseline = !isBank && usesModelAssumptions && assumptionsSource !== 'ai' && !editedAssumptions;
   const hasDemoPeers = comps.some(({ isDemo }) => isDemo === true);
   const preliminary = priceTarget.target !== null && (baseline || isDemoData || hasDemoPeers);
@@ -43,8 +49,19 @@ export default function ExecutiveVerdict({
   const observations = Object.values(drivers.categories).filter(({ bullets }) => bullets.length);
   const risks = analyst.memo?.memo.risks ?? [];
   const bankRisks = !risks.length && isBank ? buildBankThesisRisks(company, periods) : [];
-  const riskSignals = isBank ? [] : Object.entries(drivers.categories).filter(([, { impact, bullets, riskSignal }]) =>
-    impact === 'negative' && (riskSignal || bullets.length));
+  const riskSignals = isBank ? [] : Object.entries(drivers.categories).flatMap(([key, { impact, bullets, metricBadge, riskSignal }]) => {
+    if (impact !== 'negative') return [];
+    const signals = riskSignal ? [{ label: 'Cash flow', value: riskSignal }] : [];
+    if (!bullets.length || (riskSignal && !/^[-−]/.test(metricBadge))) return signals;
+    if (key === 'capexAndFcf' && !metricBadge.endsWith('%')) {
+      return [...signals, { label: 'Free cash flow change', value: `${metricBadge} YoY` }];
+    }
+    return [...signals, { label: riskMetrics[key], value: metricBadge }];
+  });
+  const latestPeriod = periods[periods.length - 1];
+  const income = isBank || latestPeriod?.missingStatements.includes('incomeStatement') ? null : latestPeriod?.incomeStatement;
+  if (income?.ebit < 0) riskSignals.unshift(marginRisk('Reported operating loss', income, 'Operating margin', income.ebit));
+  else if (income?.ebitda < 0) riskSignals.unshift(marginRisk('Negative EBITDA', income, 'EBITDA margin', income.ebitda));
 
   return (
     <div className="min-w-0 space-y-5">
@@ -85,7 +102,13 @@ export default function ExecutiveVerdict({
                       </p>
                       <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline" onClick={() => onTabChange('dcf')}>Tune in DCF <ArrowRight size={13} aria-hidden="true" /></button>
                     </>
-                  ) : <p>Discounted cash flow is not contributing to this estimate.</p>}
+                  ) : <p>Discounted cash flow is not contributing{mismatch ? ' because the reporting and quote currencies differ.' : ' because neither DCF method produced a usable positive estimate.'}</p>}
+                  {revenueMultiple && (
+                    <div className="mt-1.5">
+                      <RevenueBenchmarkBasis valuation={valuation.historicalMultiples.evRevenue} />
+                      {calculateNetDebt(company) === null && <p className="mt-1">Net debt is unavailable, so EV/Revenue assumes a zero net-debt adjustment.</p>}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <p className="font-semibold text-ink">{activeGroups.length} of {priceTarget.groups.length} valuation approaches active</p>
@@ -122,6 +145,11 @@ export default function ExecutiveVerdict({
         </section>
         <section aria-labelledby="thesis-risks" className="workspace-card p-4 sm:p-6">
           <h3 id="thesis-risks" className="text-lg font-bold">Key Thesis Risks</h3>
+          {riskSignals.length > 0 && (
+            <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted">
+              {riskSignals.map(({ label, value }) => <li key={label}><strong className="text-ink">{label}{value ? ':' : ''}</strong>{value && ` ${value}`}</li>)}
+            </ul>
+          )}
           {risks.length > 0 ? (
             <>
               <p className="mt-1 text-sm text-muted">From {analyst.memo.fallback ? analyst.memo.label : 'the AI investment memo'}</p>
@@ -136,21 +164,10 @@ export default function ExecutiveVerdict({
                 {bankRisks.map((risk) => <li key={risk}>{risk}</li>)}
               </ul>
             </>
-          ) : (
-            <>
-              {riskSignals.length > 0 && (
-                <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted">
-                  {riskSignals.map(([key, { metricBadge, riskSignal }]) => (
-                    <li key={key}><strong className="text-ink">{riskSignal ? 'Cash flow' : riskMetrics[key]}:</strong> {riskSignal || metricBadge}</li>
-                  ))}
-                </ul>
-              )}
-              <p className="mt-3 text-sm leading-relaxed text-muted">
-                {riskSignals.length > 0 ? 'These signals come from the financial statements. ' : 'The available figures don’t establish company-specific thesis risks. '}
-                Generate a memo below for a broader review.
-              </p>
-            </>
-          )}
+          ) : <p className="mt-3 text-sm leading-relaxed text-muted">
+            {riskSignals.length > 0 ? 'These signals come from the financial statements. ' : 'The available figures don’t establish company-specific thesis risks. '}
+            Generate a memo below for a broader review.
+          </p>}
         </section>
       </div>
 

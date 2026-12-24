@@ -148,6 +148,10 @@ export default function App() {
 
   const isBank = isBankCompany(companyData);
   const isOverview = activeTab === 'search';
+  const overviewValuation = isOverview && companyData && !loading && !hasCurrencyMismatch(companyData)
+    ? buildValuationSummary({ companyData, dcfAvailable, dcfAssumptions, comps, historicalBands })
+    : null;
+  const dcfActive = overviewValuation?.data.rows.some(({ category }) => category === 'dcf') ?? false;
   const searchProps = { ticker, onTickerChange: setTicker, onSearch: searchCompany, loading: loading || loadingComparable, recentTickers };
   const editedAssumptions = Boolean(aiAssumptionsStatus.initialAssumptions &&
     JSON.stringify(aiAssumptionsStatus.initialAssumptions) !== JSON.stringify(dcfAssumptions));
@@ -221,12 +225,13 @@ export default function App() {
               dataWarnings={dataWarnings}
               loading={searchProps.loading}
               aiAssumptionsStatus={aiAssumptionsStatus}
+              dcfActive={dcfActive}
             >
               {companyData && (
                 <ExecutiveVerdict
                   key={companyData.ticker} company={companyData} analyst={analyst} loading={loading}
-                  dcfAvailable={dcfAvailable} dcfAssumptions={dcfAssumptions} comps={comps}
-                  historicalBands={historicalBands} onTabChange={navigate} isDemoData={isDemoData}
+                  valuation={overviewValuation} dcfActive={dcfActive} comps={comps}
+                  onTabChange={navigate} isDemoData={isDemoData}
                   assumptionsSource={aiAssumptionsStatus.source} editedAssumptions={editedAssumptions}
                   chatSlotRef={setVerdictChatSlot}
                 />

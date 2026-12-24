@@ -10,6 +10,7 @@ export const FOOTBALL_FIELD_CATEGORIES = {
   dcf: { label: 'DCF', color: '#2563eb' },
   comps: { label: 'Trading comps', color: '#0f766e' },
   historical: { label: 'Historical multiples', color: '#7c3aed' },
+  benchmark: { label: 'Fundamentals benchmark', color: '#7c3aed' },
   secondary: { label: 'EPV / DDM', color: '#b45309' },
   market: { label: 'Market reference', color: '#64748b' },
   ...Object.fromEntries(BANK_METHODS.map(({ category, label, color }) => [category, { label, color }]))
@@ -34,6 +35,9 @@ export const buildFootballFieldData = ({ companyData, dcfResults, compsImplied, 
   Object.entries(MULTIPLE_LABELS).forEach(([key, label]) => add(`comps-${key}`, `Comps (${label})`, 'comps', compsImplied?.[key]));
   add('historical-evEbitda', 'Historical EV/EBITDA', 'historical', historicalMultiples?.evEbitda);
   add('historical-pe', 'Historical P/E', 'historical', historicalMultiples?.pe);
+  if (!rows.some(({ category }) => category === 'historical')) {
+    add('benchmark-evRevenue', 'EV/Revenue (Fundamentals Benchmark)', 'benchmark', historicalMultiples?.evRevenue);
+  }
   add('epv', 'Earnings Power Value', 'secondary', epv);
   add('ddm', 'Dividend Discount Model', 'secondary', ddm);
   BANK_METHODS.forEach(({ key, category, label }) => add(category, label, category, bankValuation?.[key]));

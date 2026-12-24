@@ -280,6 +280,52 @@ test('keeps a positive DCF midpoint when a WACC sensitivity endpoint is negative
   expect(highCell).toHaveTextContent(formatCurrency(priceAt(9, totalDebt).npvPerShareExitMultiple, 2));
 });
 
+test('shows an EV/Revenue model-implied value when AI-assisted DCF does not contribute', async () => {
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+    profile: { name: 'Growth Co' },
+    quote: { price: 22, currency: 'USD', sharesOutstanding: 10e6, marketCap: 220e6 },
+    financials: { source: 'sec', currency: 'USD', annual: [{
+      date: '2024-12-31', period: 'FY', missingStatements: [],
+      incomeStatement: {
+        revenue: 100e6, grossProfit: 20e6, operatingExpenses: 60e6, ebit: -40e6,
+        ebitda: -36e6, netIncome: -50e6, depreciationAndAmortization: 4e6
+      },
+      balanceSheet: {
+        totalCurrentAssets: 40e6, totalCurrentLiabilities: 14e6,
+        cashAndCashEquivalents: 20e6, shortTermInvestments: 2e6, shortTermDebt: 6e6
+      },
+      cashFlow: { freeCashFlow: -60e6, operatingCashFlow: -50e6, capitalExpenditure: 10e6 }
+    }, {
+      date: '2023-12-31', period: 'FY', missingStatements: [],
+      incomeStatement: { revenue: 80e6, ebit: -35e6, ebitda: -32e6 },
+      cashFlow: { freeCashFlow: 5e6, operatingCashFlow: 10e6 }
+    }], quarterly: [], ltm: null }
+  }) });
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'growth{enter}');
+  expect(await screen.findByText('AI-assisted DCF assumptions are available, but DCF does not contribute to the model-implied value.')).toBeInTheDocument();
+  expect(screen.queryByText('AI-powered DCF assumptions generated.')).not.toBeInTheDocument();
+  const estimate = within(screen.getByRole('region', { name: 'Model-Implied Value' }));
+  expect(estimate.getByText('1 of 3 valuation approaches active')).toBeInTheDocument();
+  expect(estimate.getByText(/Independent EV\/Revenue benchmark: 2\.10× midpoint/)).toBeInTheDocument();
+  expect(estimate.getByText(/General baseline assumption of 2\.00×, adjusted for 25\.0% YoY revenue growth and 20\.0% gross margin/)).toBeInTheDocument();
+  expect(estimate.getByText(/Net debt is unavailable, so EV\/Revenue assumes a zero net-debt adjustment/)).toBeInTheDocument();
+  expect(estimate.getByText('$21.00')).toBeInTheDocument();
+  expect(estimate.getByText('$22.00')).toBeInTheDocument();
+  const risks = within(screen.getByRole('region', { name: 'Key Thesis Risks' }));
+  expect(risks.getByText('Reported operating loss:')).toBeInTheDocument();
+  expect(risks.getByText('Operating margin -40.0%')).toBeInTheDocument();
+  expect(risks.getByText('Cash flow:')).toBeInTheDocument();
+  expect(risks.getByText('Free cash flow was negative (−$60.0M). Operating cash flow was negative (−$50.0M).')).toBeInTheDocument();
+  expect(risks.getByText('Free cash flow change:')).toBeInTheDocument();
+  expect(risks.getByText('−$65.0M YoY')).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  const row = screen.getByRole('row', { name: /^EV\/Revenue \(Fundamentals Benchmark\)/ });
+  expect(within(row).getAllByRole('cell')[1]).toHaveTextContent('$21.00');
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'EV/Revenue mid multiple' }), { target: { value: '2.4' } });
+  expect(within(row).getAllByRole('cell')[1]).toHaveTextContent('$24.00');
+});
+
 test('loads live data and reports unavailable AI without substituting fake analysis', async () => {
   global.fetch.mockResolvedValueOnce({ ok: false, status: 404 })
     .mockResolvedValueOnce({ ok: true, json: async () => [{

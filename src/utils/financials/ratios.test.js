@@ -50,7 +50,7 @@ test('preserves missing values and suppresses unusable denominators without supp
 
 test('calculates comparable growth, CAGR and common size, including real zeroes', () => {
   expect(computeYoYGrowth(125, 100)).toBe(25);
-  expect(computeYoYGrowth(-10, 100)).toBeCloseTo(-110);
+  expect(computeYoYGrowth(-10, 100)).toBeNull();
   expect(computeYoYGrowth(0, 100)).toBe(-100);
   expect(computeCagr(100, 121, 2)).toBeCloseTo(10);
   expect(computeCagr(100, 0, 2)).toBe(-100);

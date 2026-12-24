@@ -4,7 +4,7 @@ import { BANK_METHODS } from './footballField';
 export const METHOD_GROUPS = [
   { id: 'dcf', label: 'Discounted cash flow', categories: ['dcf'] },
   { id: 'comps', label: 'Relative valuation (comps)', categories: ['comps'] },
-  { id: 'secondary', label: 'Secondary methods', categories: ['historical', 'secondary'] }
+  { id: 'secondary', label: 'Secondary methods', categories: ['historical', 'benchmark', 'secondary'] }
 ];
 
 // Each group counts once, so the five comps multiples cannot outvote the two DCF methods.
