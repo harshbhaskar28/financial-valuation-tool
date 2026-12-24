@@ -2,9 +2,17 @@ export const DEFAULT_DCF_ASSUMPTIONS = {
   wacc: 10,
   terminalGrowth: 2.5,
   exitMultiple: 12,
+  horizon: 5,
+  midYearConvention: false,
   revenueGrowth: [8, 7, 6, 5, 4],
   sharesOutstanding: 100
 };
+
+const finiteOrNull = (value) => Number.isFinite(value) ? value : null;
+const latestFinancials = (company) => company?.financials?.[company.financials.length - 1];
+const ratio = (numerator, denominator, fallback = 0) =>
+  Number.isFinite(numerator) && Number.isFinite(denominator) && denominator !== 0
+    ? numerator / denominator * 100 : fallback;
 
 export const calculateAverageGrowth = (financials) => {
   if (financials.length < 2) return 5;
@@ -26,131 +34,251 @@ export const buildFallbackDcfAssumptions = (company) => {
   };
 };
 
-export const calculateDCF = (companyData, dcfAssumptions) => {
-  if (!companyData?.financials?.length) return null;
-
-  const latestYear = companyData.financials[companyData.financials.length - 1];
-  const projections = [];
-  const fullProjections = [];
-
-  let currentRevenue = latestYear.revenue;
-
-  // Calculate historical margins for projection
-  const grossMargin = latestYear.grossProfit / latestYear.revenue;
-  const opexMargin = latestYear.opex / latestYear.revenue;
-  const ebitdaMargin = latestYear.ebitda / latestYear.revenue;
-  const capexRate = latestYear.capex / latestYear.revenue;
-  const nwcRate = latestYear.nwc / latestYear.revenue;
-  const daRate = latestYear.depAmort / latestYear.revenue;
-  const taxRate = 0.25; // Assumed corporate tax rate
-
-  // Project 5 years with full P&L
-  for (let i = 0; i < 5; i++) {
-    currentRevenue = currentRevenue * (1 + dcfAssumptions.revenueGrowth[i] / 100);
-    const cogs = currentRevenue * (1 - grossMargin);
-    const grossProfit = currentRevenue * grossMargin;
-    const opex = currentRevenue * opexMargin;
-    const ebitda = currentRevenue * ebitdaMargin;
-    const da = currentRevenue * daRate;
-    const ebit = ebitda - da;
-    const tax = ebit * taxRate;
-    const nopat = ebit - tax;
-    const capex = currentRevenue * capexRate;
-    const nwcChange = currentRevenue * nwcRate * (dcfAssumptions.revenueGrowth[i] / 100);
-    const fcf = nopat + da - capex - nwcChange;
-
-    const pv = fcf / Math.pow(1 + dcfAssumptions.wacc / 100, i + 1);
-
-    projections.push({
-      year: latestYear.year + i + 1,
-      fcf: fcf,
-      pv: pv
-    });
-
-    fullProjections.push({
-      year: latestYear.year + i + 1,
-      revenue: currentRevenue,
-      cogs: cogs,
-      grossProfit: grossProfit,
-      opex: opex,
-      ebitda: ebitda,
-      da: da,
-      ebit: ebit,
-      tax: tax,
-      nopat: nopat,
-      capex: capex,
-      nwcChange: nwcChange,
-      fcf: fcf
-    });
+function operatingNwc(latest) {
+  if (Number.isFinite(latest.operatingNwc)) return latest.operatingNwc;
+  const assets = latest.totalCurrentAssets ?? latest.currentAssets;
+  const liabilities = latest.totalCurrentLiabilities ?? latest.currentLiabilities;
+  const cash = latest.cashAndEquivalents ?? latest.cashAndCashEquivalents;
+  const debt = latest.shortTermDebt ?? latest.currentDebt;
+  if ([assets, liabilities, cash, debt].every(Number.isFinite)) {
+    return assets - cash - (finiteOrNull(latest.shortTermInvestments) ?? 0) - (liabilities - debt);
   }
+  return latest.nwc;
+}
 
-  const pvForecast = projections.reduce((sum, p) => sum + p.pv, 0);
+export function resizeAssumptionsForHorizon(assumptions = {}, horizon = assumptions.horizon, companyData) {
+  const latest = latestFinancials(companyData) ?? {};
+  const previous = companyData?.financials?.[companyData.financials.length - 2];
+  const revenue = latest.revenue;
+  const defaults = {
+    revenueGrowth: finiteOrNull(latest.revenueGrowth) ?? (ratio(revenue, previous?.revenue, 105) - 100),
+    ebitdaMargin: ratio(latest.ebitda, revenue),
+    taxRate: finiteOrNull(latest.taxRate) ?? ratio(latest.incomeTaxExpense, latest.incomeBeforeTax, 25),
+    capexRate: ratio(latest.capex, revenue),
+    daRate: ratio(latest.depAmort, revenue),
+    nwcRate: ratio(operatingNwc(latest), revenue)
+  };
+  const years = horizon === 10 ? 10 : 5;
+  const drivers = Object.fromEntries(Object.entries(defaults).map(([key, fallback]) => [
+    key, Array.from({ length: years }, (_, i) => finiteOrNull(assumptions[key]?.[i]) ?? fallback)
+  ]));
+  return { ...assumptions, ...drivers, horizon: years };
+}
 
-  // Terminal year calculations
-  const terminalRevenue = currentRevenue * (1 + dcfAssumptions.terminalGrowth / 100);
-  const terminalEBITDA = terminalRevenue * ebitdaMargin;
-  const terminalDA = terminalRevenue * daRate;
-  const terminalEBIT = terminalEBITDA - terminalDA;
-  const terminalTax = terminalEBIT * taxRate;
-  const terminalNOPAT = terminalEBIT - terminalTax;
-  const terminalCapex = terminalRevenue * capexRate;
-  const terminalNWC = terminalRevenue * nwcRate * (dcfAssumptions.terminalGrowth / 100);
-  const terminalFCF = terminalNOPAT + terminalDA - terminalCapex - terminalNWC;
+function modelAssumptions(company, assumptions) {
+  const resized = resizeAssumptionsForHorizon(assumptions, assumptions.horizon, company);
+  const { wacc, terminalGrowth, exitMultiple, midYearConvention } = DEFAULT_DCF_ASSUMPTIONS;
+  return {
+    wacc, terminalGrowth, exitMultiple, midYearConvention,
+    sharesOutstanding: company?.sharesOutstanding,
+    ...resized,
+    totalDebt: resized.totalDebt ?? company?.totalDebt ?? 0,
+    cashAndEquivalents: resized.cashAndEquivalents ?? company?.cashAndEquivalents ?? company?.cashAndCashEquivalents ?? 0,
+    preferredStock: resized.preferredStock ?? company?.preferredStock ?? 0,
+    minorityInterest: resized.minorityInterest ?? company?.minorityInterest ?? 0
+  };
+}
 
-  // Terminal value - Exit multiple method
-  const tvExitMultiple = terminalEBITDA * dcfAssumptions.exitMultiple;
-  const pvTVExitMultiple = tvExitMultiple / Math.pow(1 + dcfAssumptions.wacc / 100, 5);
+function projectYear(previousRevenue, growth, grossMargin, assumptions, index, year) {
+  const revenue = previousRevenue * (1 + growth / 100);
+  const grossProfit = revenue * grossMargin;
+  const ebitda = revenue * assumptions.ebitdaMargin[index] / 100;
+  const da = revenue * assumptions.daRate[index] / 100;
+  const ebit = ebitda - da;
+  const tax = ebit * assumptions.taxRate[index] / 100;
+  const nopat = ebit - tax;
+  const capex = revenue * assumptions.capexRate[index] / 100;
+  const nwcChange = (revenue - previousRevenue) * assumptions.nwcRate[index] / 100;
+  return {
+    year, revenue, cogs: revenue - grossProfit, grossProfit, opex: grossProfit - ebitda, ebitda,
+    da, ebit, tax, nopat, capex, nwcChange, fcf: nopat + da - capex - nwcChange
+  };
+}
 
-  // Terminal value - Perpetuity growth method
-  const tvPerpetuity = terminalFCF / ((dcfAssumptions.wacc - dcfAssumptions.terminalGrowth) / 100);
-  const pvTVPerpetuity = tvPerpetuity / Math.pow(1 + dcfAssumptions.wacc / 100, 5);
+function discountForecast(forecast, wacc, midYearConvention) {
+  return forecast.map(({ year, fcf }, index) => {
+    const discountPeriod = index + (midYearConvention ? 0.5 : 1);
+    const discountFactor = Number.isFinite(wacc) && wacc > -100
+      ? finiteOrNull((1 + wacc / 100) ** -discountPeriod) : null;
+    return { year, fcf, discountPeriod, discountFactor, pv: discountFactor === null ? null : finiteOrNull(fcf * discountFactor) };
+  });
+}
 
-  // Enterprise and equity value
-  const evExitMultiple = pvForecast + pvTVExitMultiple;
-  const evPerpetuity = pvForecast + pvTVPerpetuity;
+function valueForecast(forecast, grossMargin, assumptions) {
+  const { wacc, terminalGrowth, exitMultiple, horizon, midYearConvention, sharesOutstanding,
+    totalDebt, cashAndEquivalents, preferredStock, minorityInterest } = assumptions;
+  const validationErrors = [];
+  const validDiscount = Number.isFinite(wacc) && wacc > -100;
+  const validGrowth = Number.isFinite(terminalGrowth);
+  const validPerpetuity = validDiscount && validGrowth && wacc > terminalGrowth;
+  if (!validPerpetuity) validationErrors.push('Perpetuity value requires a finite WACC greater than terminal growth and above -100%.');
+  const validShares = Number.isFinite(sharesOutstanding) && sharesOutstanding > 0;
+  if (!validShares) validationErrors.push('Shares outstanding must be positive to calculate fair value per share.');
+
+  const projections = discountForecast(forecast, wacc, midYearConvention);
+  const pvForecast = projections.every((row) => row.pv !== null)
+    ? finiteOrNull(projections.reduce((sum, row) => sum + row.pv, 0)) : null;
+  const last = forecast[horizon - 1];
+  const terminalProjection = validGrowth
+    ? projectYear(last.revenue, terminalGrowth, grossMargin, assumptions, horizon - 1, last.year + 1) : null;
+  const tvExitMultiple = terminalProjection && finiteOrNull(terminalProjection.ebitda * exitMultiple);
+  const tvPerpetuity = validPerpetuity ? finiteOrNull(terminalProjection.fcf / ((wacc - terminalGrowth) / 100)) : null;
+  const presentValue = (tv, period) => validDiscount && tv !== null
+    ? finiteOrNull(tv / (1 + wacc / 100) ** period) : null;
+  const pvTVExitMultiple = presentValue(tvExitMultiple, horizon);
+  const pvTVPerpetuity = presentValue(tvPerpetuity, horizon - (midYearConvention ? 0.5 : 0));
+  const enterpriseValue = (pvTV) => pvForecast !== null && pvTV !== null ? finiteOrNull(pvForecast + pvTV) : null;
+  const evExitMultiple = enterpriseValue(pvTVExitMultiple);
+  const evPerpetuity = enterpriseValue(pvTVPerpetuity);
+  const netDebt = finiteOrNull(totalDebt - cashAndEquivalents);
+  const equityValue = (ev) => ev !== null && netDebt !== null
+    ? finiteOrNull(ev - netDebt - preferredStock - minorityInterest) : null;
+  const equityValueExitMultiple = equityValue(evExitMultiple);
+  const equityValuePerpetuity = equityValue(evPerpetuity);
+  const perShare = (equity) => validShares && equity !== null ? finiteOrNull(equity / sharesOutstanding) : null;
 
   return {
     projections,
-    fullProjections,
-    terminalProjection: {
-      revenue: terminalRevenue,
-      cogs: terminalRevenue * (1 - grossMargin),
-      grossProfit: terminalRevenue * grossMargin,
-      opex: terminalRevenue * opexMargin,
-      ebitda: terminalEBITDA,
-      da: terminalDA,
-      ebit: terminalEBIT,
-      tax: terminalTax,
-      nopat: terminalNOPAT,
-      capex: terminalCapex,
-      nwcChange: terminalNWC,
-      fcf: terminalFCF
-    },
-    pvForecast,
-    tvExitMultiple,
-    pvTVExitMultiple,
-    tvPerpetuity,
-    pvTVPerpetuity,
-    evExitMultiple,
-    evPerpetuity,
-    npvPerShareExitMultiple: evExitMultiple / dcfAssumptions.sharesOutstanding,
-    npvPerSharePerpetuity: evPerpetuity / dcfAssumptions.sharesOutstanding
+    fullProjections: forecast.map((row, i) => ({ ...row, ...projections[i] })),
+    terminalProjection, pvForecast, tvExitMultiple, pvTVExitMultiple, tvPerpetuity, pvTVPerpetuity,
+    evExitMultiple, evPerpetuity, equityValueExitMultiple, equityValuePerpetuity,
+    npvPerShareExitMultiple: perShare(equityValueExitMultiple),
+    npvPerSharePerpetuity: perShare(equityValuePerpetuity),
+    bridge: { totalDebt, cashAndEquivalents, preferredStock, minorityInterest, netDebt, equityValueExitMultiple, equityValuePerpetuity },
+    validationErrors
   };
-};
+}
 
-export const generateSensitivity = (dcfResults, dcfAssumptions) => {
-  if (!dcfResults) return [];
-
-  const waccRange = [8, 9, 10, 11, 12];
-  const growthRange = [1.5, 2.0, 2.5, 3.0, 3.5];
-
-  return waccRange.map(wacc => {
-    return growthRange.map(growth => {
-      const finalFCF = dcfResults.terminalProjection.fcf;
-      const tv = finalFCF / ((wacc - growth) / 100);
-      const pvTV = tv / Math.pow(1 + wacc / 100, 5);
-      const ev = dcfResults.pvForecast + pvTV;
-      return ev / dcfAssumptions.sharesOutstanding;
-    });
+export function calculateDCF(companyData, dcfAssumptions = {}) {
+  const latest = latestFinancials(companyData);
+  if (!latest) return null;
+  const assumptions = modelAssumptions(companyData, dcfAssumptions);
+  const grossMargin = ratio(latest.grossProfit, latest.revenue) / 100;
+  let revenue = latest.revenue;
+  const forecast = assumptions.revenueGrowth.map((growth, i) => {
+    const projection = projectYear(revenue, growth, grossMargin, assumptions, i, Number(latest.year) + i + 1);
+    revenue = projection.revenue;
+    return projection;
   });
+  return { ...valueForecast(forecast, grossMargin, assumptions), assumptions, grossMargin };
+}
+
+export const DEFAULT_CAPM_INPUTS = {
+  riskFreeRate: 4.25, beta: 1, equityRiskPremium: 5.5, costOfDebt: 5.5,
+  taxRate: 25, equityWeight: 80, debtWeight: 20
 };
+
+export function calculateCapmWacc(inputs = {}) {
+  const { riskFreeRate, beta, equityRiskPremium, costOfDebt, taxRate, equityWeight, debtWeight } = {
+    ...DEFAULT_CAPM_INPUTS, ...inputs
+  };
+  const costOfEquity = finiteOrNull(riskFreeRate + beta * equityRiskPremium);
+  const afterTaxCostOfDebt = finiteOrNull(costOfDebt * (1 - taxRate / 100));
+  const total = equityWeight + debtWeight;
+  const validWeights = Number.isFinite(total) && total > 0 && equityWeight >= 0 && debtWeight >= 0;
+  const equity = validWeights ? equityWeight / total * 100 : null;
+  const debt = validWeights ? debtWeight / total * 100 : null;
+  const wacc = validWeights && costOfEquity !== null && afterTaxCostOfDebt !== null
+    ? finiteOrNull((costOfEquity * equity + afterTaxCostOfDebt * debt) / 100) : null;
+  return { costOfEquity, afterTaxCostOfDebt, wacc, equityWeight: equity, debtWeight: debt };
+}
+
+export function buildDefaultScenarios(baseAssumptions = {}, companyData = {}) {
+  const base = modelAssumptions(companyData, baseAssumptions);
+  const shifted = (growth, margin, wacc, multiple) => ({
+    ...base,
+    revenueGrowth: base.revenueGrowth.map((value) => value + growth),
+    ebitdaMargin: base.ebitdaMargin.map((value) => value + margin),
+    wacc: base.wacc + wacc,
+    exitMultiple: Math.max(0, base.exitMultiple + multiple)
+  });
+  return {
+    bear: { probability: 25, assumptions: shifted(-2, -1.5, 1, -1.5) },
+    base: { probability: 50, assumptions: base },
+    bull: { probability: 25, assumptions: shifted(2, 1.5, -0.75, 1.5) }
+  };
+}
+
+export function calculateScenarioSummary(companyData, scenarios = {}) {
+  const results = Object.fromEntries(Object.entries(scenarios).map(([key, scenario]) => [
+    key, { ...scenario, dcfResults: calculateDCF(companyData, scenario.assumptions) }
+  ]));
+  const weighted = Object.values(results).filter(({ probability }) => Number.isFinite(probability) && probability > 0);
+  const total = weighted.reduce((sum, { probability }) => sum + probability, 0);
+  const expectedValue = (field) => total > 0 && weighted.every(({ dcfResults }) => Number.isFinite(dcfResults?.[field]))
+    ? weighted.reduce((sum, { probability, dcfResults }) => sum + probability / total * dcfResults[field], 0)
+    : null;
+  return {
+    scenarios: results,
+    weightedFairValueExitMultiple: expectedValue('npvPerShareExitMultiple'),
+    weightedFairValuePerpetuity: expectedValue('npvPerSharePerpetuity')
+  };
+}
+
+const priceField = (method) => method === 'exitMultiple' ? 'npvPerShareExitMultiple' : 'npvPerSharePerpetuity';
+
+export function solveReverseDcf(companyData, dcfAssumptions = {}, { method = 'perpetuity', targetPrice = companyData?.currentPrice } = {}) {
+  const failure = (error) => ({ impliedGrowthRate: null, converged: false, targetPrice: finiteOrNull(targetPrice), calculatedPrice: null, error });
+  if (!Number.isFinite(targetPrice) || targetPrice <= 0) return failure('A positive market price is required.');
+  if (!latestFinancials(companyData)) return failure('Financial history is required.');
+  if (method !== 'perpetuity' && method !== 'exitMultiple') return failure('Unsupported valuation method.');
+  const assumptions = modelAssumptions(companyData, dcfAssumptions);
+  const priceAt = (growth) => calculateDCF(companyData, {
+    ...assumptions, revenueGrowth: Array(assumptions.horizon).fill(growth)
+  })[priceField(method)];
+  const solved = (impliedGrowthRate, calculatedPrice) => ({
+    impliedGrowthRate, converged: true, targetPrice, calculatedPrice, error: null
+  });
+  const tolerance = Math.max(1e-8, targetPrice * 1e-8);
+  let low = -30;
+  let high = 80;
+  let lowPrice = priceAt(low);
+  const highPrice = priceAt(high);
+  if (lowPrice === null || highPrice === null) {
+    const { validationErrors } = calculateDCF(companyData, assumptions);
+    return failure(validationErrors[0] ?? 'The valuation is unavailable with these assumptions.');
+  }
+  if (Math.abs(lowPrice - targetPrice) <= tolerance) return solved(low, lowPrice);
+  if (Math.abs(highPrice - targetPrice) <= tolerance) return solved(high, highPrice);
+  if ((lowPrice < targetPrice) === (highPrice < targetPrice)) return failure('The target price is not bracketed by growth rates from -30% to 80%.');
+  for (let i = 0; i < 100; i++) {
+    const mid = (low + high) / 2;
+    const price = priceAt(mid);
+    if (price === null) break;
+    if (Math.abs(price - targetPrice) <= tolerance) return solved(mid, price);
+    if ((price < targetPrice) === (lowPrice < targetPrice)) {
+      low = mid;
+      lowPrice = price;
+    } else {
+      high = mid;
+    }
+  }
+  return failure('The reverse DCF did not converge.');
+}
+
+function sensitivityGrid(results, assumptions, mode) {
+  if (!results) return { rowValues: [], colValues: [], matrix: [] };
+  const exit = mode === 'exitMultiple';
+  const columnKey = exit ? 'exitMultiple' : 'terminalGrowth';
+  const center = assumptions[columnKey];
+  const axis = (value, offsets) => offsets.map((offset) => Number.isFinite(value) ? value + offset : null);
+  const rowValues = axis(assumptions.wacc, [-2, -1, 0, 1, 2]);
+  const colValues = axis(center, exit ? [-2, -1, 0, 1, 2] : [-1, -0.5, 0, 0.5, 1]);
+  const matrix = rowValues.map((wacc) => colValues.map((value) =>
+    wacc === null || value === null || (exit && value < 0)
+      ? null : valueForecast(results.fullProjections, results.grossMargin, { ...assumptions, wacc, [columnKey]: value })[priceField(mode)]
+  ));
+  return { rowValues, colValues, matrix };
+}
+
+export function generateSensitivity(dcfResults, dcfAssumptions, companyData) {
+  if (!dcfResults) return [];
+  if (companyData) return generateSensitivityGrid(companyData, dcfAssumptions).matrix;
+  const { wacc, terminalGrowth } = dcfAssumptions ?? dcfResults.assumptions;
+  return sensitivityGrid(dcfResults, { ...dcfResults.assumptions, wacc, terminalGrowth }, 'perpetuity').matrix;
+}
+
+export function generateSensitivityGrid(companyData, dcfAssumptions, mode = 'perpetuity') {
+  const results = calculateDCF(companyData, dcfAssumptions);
+  return sensitivityGrid(results, results?.assumptions, mode);
+}

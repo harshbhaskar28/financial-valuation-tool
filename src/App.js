@@ -8,7 +8,7 @@ import TabNav from './components/layout/TabNav';
 import CompanySearchTab from './components/search/CompanySearchTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany, fetchDetailedAIInsights } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
-import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivity } from './utils/valuation/dcf';
+import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS } from './utils/valuation/dcf';
 
 const RECENT_TICKERS_KEY = 'valuation.recentTickers';
 const RECENT_TICKERS_LIMIT = 5;
@@ -110,13 +110,10 @@ export default function App() {
     }
   };
 
-  const dcfResults = calculateDCF(companyData, dcfAssumptions);
-  const sensitivityData = generateSensitivity(dcfResults, dcfAssumptions);
-
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 p-6">
       <div className="max-w-7xl mx-auto">
-        <Header companyData={companyData} onExport={() => exportValuationCsv(companyData, dcfResults)} />
+        <Header companyData={companyData} onExport={() => exportValuationCsv(companyData, calculateDCF(companyData, dcfAssumptions))} />
         <TabNav activeTab={activeTab} hasCompany={Boolean(companyData)} onTabChange={setActiveTab} />
         <main>
           {notification && (
@@ -164,11 +161,11 @@ export default function App() {
               onGenerateInsights={generateDetailedInsights}
             />
           )}
-          {activeTab === 'dcf' && companyData && dcfResults && (
+          {companyData && (
             <DcfTab
+              key={`${companyData.ticker}:${loading}`}
+              active={activeTab === 'dcf'}
               companyData={companyData}
-              dcfResults={dcfResults}
-              sensitivityData={sensitivityData}
               dcfAssumptions={dcfAssumptions}
               onAssumptionsChange={setDcfAssumptions}
               aiAssumptionsStatus={aiAssumptionsStatus}
