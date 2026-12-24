@@ -335,9 +335,9 @@ const aiOrigin = (data) => ({
   ...(data.fallback === true && { fallback: true, label: isText(data.label) ? data.label : null })
 });
 
-export const fetchAIMemo = async (company) => {
+export const fetchAIMemo = async (company, modelContext) => {
   try {
-    const data = await requestStructuredAI({ task: 'memo', ticker: company.ticker });
+    const data = await requestStructuredAI({ task: 'memo', ticker: company.ticker, modelContext });
     const memo = data?.result;
     if (!['summary', 'moat', 'valuationTakeaway'].every((field) => isText(memo?.[field])) ||
         !['bullThesis', 'bearThesis', 'risks'].every((field) => isTextList(memo?.[field]))) {

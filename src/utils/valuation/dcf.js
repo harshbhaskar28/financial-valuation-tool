@@ -50,10 +50,11 @@ export function resizeAssumptionsForHorizon(assumptions = {}, horizon = assumpti
   const latest = latestFinancials(companyData) ?? {};
   const previous = companyData?.financials?.[companyData.financials.length - 2];
   const revenue = latest.revenue;
+  const historicalTaxRate = finiteOrNull(latest.taxRate) ?? ratio(latest.incomeTaxExpense, latest.incomeBeforeTax, 25);
   const defaults = {
     revenueGrowth: finiteOrNull(latest.revenueGrowth) ?? (ratio(revenue, previous?.revenue, 105) - 100),
     ebitdaMargin: ratio(latest.ebitda, revenue),
-    taxRate: finiteOrNull(latest.taxRate) ?? ratio(latest.incomeTaxExpense, latest.incomeBeforeTax, 25),
+    taxRate: historicalTaxRate >= 0 && historicalTaxRate <= 50 ? historicalTaxRate : 25,
     capexRate: ratio(latest.capex, revenue),
     daRate: ratio(latest.depAmort, revenue),
     nwcRate: ratio(operatingNwc(latest).balance, revenue)

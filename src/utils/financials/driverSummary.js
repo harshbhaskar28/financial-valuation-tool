@@ -105,6 +105,7 @@ const signed = (value) => value > 0 ? '+' : '';
 export const formatBps = (value) => Number.isFinite(value) ? `${signed(value)}${value.toLocaleString('en-US')} bps` : '—';
 const growthLabel = (value) => `${signed(value)}${formatNullablePercent(value)}`;
 const impactFor = (value) => value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral';
+const SHARP_OCF_DECLINE_PCT = -20;
 
 const tradeDrivers = [
   ['accountsReceivable', 'Receivables'], ['inventory', 'Inventory'], ['accountsPayable', 'Payables']
@@ -139,6 +140,12 @@ export function buildFallbackDriverCommentary(company, periods) {
     ? `${name}: ${amount(prior[key])} → ${amount(latest[key])} (${growthLabel(yoy[key])} YoY).` : null;
   const ratio = (key, name) => Number.isFinite(latest?.[key])
     ? `${name}: ${formatNullablePercent(latest[key])}${Number.isFinite(yoy[key]) ? ` (${formatBps(yoy[key])} YoY)` : ''}.` : null;
+  const cashFlowRisk = [
+    latest?.fcf < 0 ? `Free cash flow was negative (${amount(latest.fcf)}).` : null,
+    yoy.operatingCashFlow <= SHARP_OCF_DECLINE_PCT
+      ? `Operating cash flow fell ${formatNullablePercent(-yoy.operatingCashFlow)} YoY to ${amount(latest.operatingCashFlow)}.`
+      : latest?.operatingCashFlow < 0 ? `Operating cash flow was negative (${amount(latest.operatingCashFlow)}).` : null
+  ].filter(Boolean).join(' ');
   const nwc = latest?.changeInNwc;
   const { reconciliation, driverDetails } = reconcileWorkingCapital(latest, company.statements?.currency);
   const trajectory = (key, name) => Number.isFinite(cagr[key])
@@ -175,12 +182,15 @@ export function buildFallbackDriverCommentary(company, periods) {
           : `The balance-sheet movement implies a cash ${nwc > 0 ? 'use' : 'source'} of ${amount(Math.abs(nwc))}; it is not the reported cash-flow adjustment.`,
         [reconciliation ?? (Number.isFinite(nwc) ? `Operating NWC ${nwcMovement(nwc, amount)} over the period.` : null),
           ...driverDetails]),
-      capexAndFcf: category('capexAndFcf', growthLabel(yoy.fcf ?? cagr.fcf), impactFor(yoy.fcf ?? cagr.fcf),
-        [trajectory('fcf', 'FCF'), Number.isFinite(latest?.capexIntensity) && Number.isFinite(latest?.fcfConversion)
-          ? `CapEx absorbed ${formatNullablePercent(latest.capexIntensity)} of sales; FCF was ${formatNullablePercent(latest.fcfConversion)} of EBITDA.`
-          : null].filter(Boolean).join(' '),
-        [growth('operatingCashFlow', 'Operating cash flow'), ratio('capexIntensity', 'CapEx / revenue'),
-          growth('fcf', 'FCF'), ratio('fcfConversion', 'FCF / EBITDA conversion')])
+      capexAndFcf: {
+        ...category('capexAndFcf', growthLabel(yoy.fcf ?? cagr.fcf), cashFlowRisk ? 'negative' : impactFor(yoy.fcf ?? cagr.fcf),
+          [trajectory('fcf', 'FCF'), Number.isFinite(latest?.capexIntensity) && Number.isFinite(latest?.fcfConversion)
+            ? `CapEx absorbed ${formatNullablePercent(latest.capexIntensity)} of sales; FCF was ${formatNullablePercent(latest.fcfConversion)} of EBITDA.`
+            : null].filter(Boolean).join(' '),
+          [growth('operatingCashFlow', 'Operating cash flow'), ratio('capexIntensity', 'CapEx / revenue'),
+            growth('fcf', 'FCF'), ratio('fcfConversion', 'FCF / EBITDA conversion')]),
+        ...(cashFlowRisk && { riskSignal: cashFlowRisk })
+      }
     },
     sources: latest ? [attribution] : []
   };

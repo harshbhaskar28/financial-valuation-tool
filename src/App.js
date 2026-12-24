@@ -12,7 +12,7 @@ import CompanySearchTab from './components/search/CompanySearchTab';
 import TickerSearch from './components/search/TickerSearch';
 import BankerSummaryTab from './components/summary/BankerSummaryTab';
 import ExecutiveVerdict from './components/valuation/ExecutiveVerdict';
-import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
+import ValuationSummaryTab, { buildValuationSummary } from './components/valuation/ValuationSummaryTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
 import { hasCurrencyMismatch } from './utils/formatters';
@@ -47,7 +47,24 @@ export default function App() {
   const [compTicker, setCompTicker] = useState('');
   const [recentTickers, setRecentTickers] = useState(readRecentTickers);
   const workspace = useRef(null);
-  const analyst = useAnalyst(companyData);
+  const dcfAvailable = canModelDcf(companyData);
+  const analyst = useAnalyst(companyData, () => {
+    if (!companyData || loading || isDemoData || hasCurrencyMismatch(companyData)) return undefined;
+    const { priceTarget, effectiveDcfAssumptions } = buildValuationSummary({
+      companyData, dcfAvailable, dcfAssumptions, comps, historicalBands
+    });
+    if (!Number.isFinite(priceTarget.target)) return undefined;
+    const activeGroups = priceTarget.groups.filter(({ methodCount }) => methodCount > 0);
+    if (activeGroups.some(({ id }) => id === 'comps') && comps.some(({ isDemo }) => isDemo)) return undefined;
+    const { wacc, terminalGrowth, exitMultiple } = effectiveDcfAssumptions ?? {};
+    return {
+      impliedPerShare: priceTarget.target,
+      currentPrice: companyData.currentPrice,
+      upsidePct: priceTarget.upsideVsCurrent,
+      activeApproaches: activeGroups.map(({ label }) => label),
+      wacc, terminalGrowth, exitMultiple
+    };
+  });
 
   const navigate = (tab) => {
     if (tab === activeTab) return;
@@ -127,7 +144,6 @@ export default function App() {
     }
   };
 
-  const dcfAvailable = canModelDcf(companyData);
   const isOverview = activeTab === 'search';
   const searchProps = { ticker, onTickerChange: setTicker, onSearch: searchCompany, loading: loading || loadingComparable, recentTickers };
   const editedAssumptions = Boolean(aiAssumptionsStatus.initialAssumptions &&
