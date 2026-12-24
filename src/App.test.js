@@ -423,6 +423,19 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   expect(within(screen.getByRole('region', { name: 'Key Business Drivers' })).getByText('Revenue: $120.0M.')).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
   expect(await screen.findByText('First Co memo.')).toBeInTheDocument();
+  const memoRequests = () => global.fetch.mock.calls.flatMap(([url, request]) => {
+    if (!url.endsWith('/ai-analysis')) return [];
+    const body = JSON.parse(request.body);
+    return body.task === 'memo' ? [body] : [];
+  });
+  const [{ modelContext }] = memoRequests();
+  expect(modelContext).toMatchObject({
+    impliedPerShare: expect.any(Number), currentPrice: 25,
+    activeApproaches: expect.arrayContaining(['Discounted cash flow']),
+    wacc: 10, terminalGrowth: 2.5, exitMultiple: 12
+  });
+  expect(modelContext.upsidePct).toBeCloseTo((modelContext.impliedPerShare / 25 - 1) * 100);
+  expect(value.getAllByText(`$${modelContext.impliedPerShare.toFixed(2)}`).length).toBeGreaterThan(0);
   expect(within(screen.getByRole('region', { name: 'Key Thesis Risks' })).getByText('Customer concentration.')).toBeInTheDocument();
   const verdictResearch = within(screen.getByRole('region', { name: 'Valuation and company questions' }));
   expect(verdictResearch.getByRole('region', { name: 'Model-Implied Value' })).toBeInTheDocument();
@@ -431,6 +444,10 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   userEvent.click(chat.getByRole('button', { name: 'What was annual free cash flow?' }));
   expect(await screen.findByText('FY 2024 Revenue')).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
+  userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
+  await waitFor(() => expect(memoRequests()).toHaveLength(2));
+  expect(memoRequests()[1]).toEqual({ task: 'memo', ticker: 'FIRST', modelContext });
+  await screen.findByRole('button', { name: 'Generate Investment Memo' });
   userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
   await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expect.objectContaining({
     aiInsight: 'First Co memo.'

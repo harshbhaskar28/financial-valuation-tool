@@ -12,7 +12,7 @@ const attribution = ({ fallback, label, provider }) => (fallback ? label : provi
 const Attribution = ({ result }) => attribution(result)
   ? <p className="eyebrow">{attribution(result)}</p> : null;
 
-export function useAnalyst(company) {
+export function useAnalyst(company, getModelContext) {
   const [session, setSession] = useState(null);
   const current = session?.company === company ? session : emptySession;
 
@@ -25,7 +25,8 @@ export function useAnalyst(company) {
   const generateMemo = async () => {
     if (!company || current.memoPending) return;
     start({ memoPending: true, memoError: null });
-    const result = await fetchAIMemo(company);
+    const modelContext = getModelContext?.();
+    const result = modelContext ? await fetchAIMemo(company, modelContext) : await fetchAIMemo(company);
     finish(() => ({
       memoPending: false,
       memoError: Boolean(result.error),

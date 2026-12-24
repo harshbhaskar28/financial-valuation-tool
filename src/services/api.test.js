@@ -11,6 +11,7 @@ import {
   fetchDriverCommentary,
   fetchSuggestedPeers
 } from './api';
+import { calculateDCF } from '../utils/valuation/dcf';
 
 const originalFetch = global.fetch;
 
@@ -236,6 +237,32 @@ test('uses the unified endpoint, converts units without filling gaps, and retain
       }
     }
   });
+});
+
+test.each([
+  [159237e6, 27062e6, 27062 / 159237 * 100],
+  [159237e6, 0, 0],
+  [159237e6, null, 25],
+  [null, 27062e6, 25],
+  [0, 27062e6, 25]
+])('uses normalized pretax income %s and tax expense %s in the DCF tax rate', async (incomeBeforeTax, incomeTaxExpense, expectedRate) => {
+  global.fetch.mockResolvedValueOnce(mockResponse({
+    profile: { name: 'Tax Co' },
+    quote: { price: 100, sharesOutstanding: 100e6 },
+    financials: {
+      annual: [{
+        date: '2024-12-31', period: 'FY',
+        incomeStatement: { revenue: 478834e6, ebitda: 171486e6, incomeBeforeTax, incomeTaxExpense }
+      }],
+      quarterly: []
+    }
+  }));
+  const { data } = await fetchCompanyFinancials('tax');
+  expect(data.financials[0]).toMatchObject({
+    incomeBeforeTax: incomeBeforeTax === null ? null : incomeBeforeTax / 1e6,
+    incomeTaxExpense: incomeTaxExpense === null ? null : incomeTaxExpense / 1e6
+  });
+  expect(calculateDCF(data).assumptions.taxRate).toEqual(Array(5).fill(expectedRate));
 });
 
 test('treats negative unified CapEx as an outflow in the DCF summary and preserves zero and missing values', async () => {
@@ -472,6 +499,17 @@ test('posts exact memo and Q&A tasks and returns structured results', async () =
     [`${API_BASE_URL}/api/ai-analysis`, 'POST', 'application/json', { task: 'memo', ticker: 'TEST' }],
     [`${API_BASE_URL}/api/ai-analysis`, 'POST', 'application/json', { task: 'qa', ticker: 'TEST', question: 'How did sales change?' }]
   ]);
+});
+
+test('posts optional workspace valuation with a memo request', async () => {
+  const modelContext = {
+    impliedPerShare: 40, currentPrice: 50, upsidePct: -20, activeApproaches: ['Discounted cash flow'],
+    wacc: 9.5, terminalGrowth: 2.5, exitMultiple: 12
+  };
+  const memo = { summary: 'Summary', bullThesis: [], bearThesis: [], moat: 'Distribution', risks: [], valuationTakeaway: 'Model below market.' };
+  global.fetch.mockResolvedValueOnce(mockResponse({ result: memo, provider: 'groq' }));
+  await expect(fetchAIMemo({ ticker: 'TEST' }, modelContext)).resolves.toMatchObject({ memo, provider: 'groq', error: null });
+  expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ task: 'memo', ticker: 'TEST', modelContext });
 });
 
 test('structured AI passes through the local fallback flag and label', async () => {
