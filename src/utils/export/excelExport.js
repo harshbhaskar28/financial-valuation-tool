@@ -8,6 +8,7 @@ const PERCENT = '0.0%;(0.0%)';
 const MULTIPLE = '0.00"x"';
 const EXCEL_NA = 0x2a;
 const DRIVER_START = 17;
+const FORECAST_HEADER_ROW = 25;
 const REVENUE_ROW = 26;
 const NWC_ROW = 36;
 const FCF_ROW = 38;
@@ -142,7 +143,7 @@ function buildDcf(financials, results) {
     ['WACC', numeric(assumptions.wacc / 100, PERCENT)],
     ['Terminal Growth', numeric(assumptions.terminalGrowth / 100, PERCENT)],
     ['Exit Multiple', numeric(assumptions.exitMultiple, MULTIPLE)],
-    ['Forecast Years', horizon],
+    ['Forecast Years', formula(`COUNT(B${FORECAST_HEADER_ROW}:${last}${FORECAST_HEADER_ROW})`, horizon, '0')],
     ['Shares Outstanding (M)', numeric(assumptions.sharesOutstanding)],
     ['Base Gross Margin', formula(`IFERROR((${history('D')}+${history('N')})/${history('B')},0)`, results.grossMargin, PERCENT)],
     ['Mid-Year Convention', Boolean(assumptions.midYearConvention)],

@@ -26,6 +26,7 @@ test('writes five formatted sheets and preserves formula text and cached values 
   expect(history.L7.v).toBeCloseTo(390 / 1550);
   expect(history.M7.v).toBeCloseTo(1550 / 1400 - 1);
   expect(model.B8.f).toContain("'Historical Financials'!D7");
+  expect(model.B6).toMatchObject({ f: 'COUNT(B25:F25)', v: 5 });
   const projectionKeys = ['revenue', 'cogs', 'grossProfit', 'opex', 'ebitda', 'da', 'ebit', 'tax', 'nopat', 'capex', 'nwcBalance', 'nwcChange', 'fcf'];
   [...dcfResults.fullProjections, dcfResults.terminalProjection].forEach((projection, col) => {
     projectionKeys.forEach((key, row) => {
@@ -87,7 +88,7 @@ test('uses normalized ten-year drivers, mid-year discounting, and the engine equ
   const results = calculateDCF(companyData, assumptions);
   const { Sheets } = buildValuationWorkbook({ ...params, dcfResults: results, sensitivityData: undefined });
   const model = Sheets['DCF Model'];
-  expect(model.B6.v).toBe(10);
+  expect(model.B6).toMatchObject({ f: 'COUNT(B25:K25)', v: 10 });
   expect(model.B9.v).toBe(true);
   expect(model.C18.v).toBeCloseTo(0.32);
   expect(model.K22.v).toBeCloseTo(results.assumptions.nwcRate[9] / 100);
