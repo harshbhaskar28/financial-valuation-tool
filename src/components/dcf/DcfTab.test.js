@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { DEFAULT_DCF_ASSUMPTIONS } from '../../utils/valuation/dcf';
+import { buildDefaultScenarios, calculateDCF, DEFAULT_DCF_ASSUMPTIONS } from '../../utils/valuation/dcf';
 import DcfTab from './DcfTab';
+import { currency } from './display';
 
 const company = {
   currentPrice: 3,
@@ -31,6 +32,38 @@ test('preserves edited scenario inputs across scenario and tab changes', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Base · 50%' }));
   expect(screen.getByRole('spinbutton', { name: driver })).toHaveValue(13.5);
   expect(screen.getByRole('checkbox', { name: 'Mid-Year Convention' })).toBeChecked();
+});
+
+test('shows the active historical fallback when a driver is cleared', () => {
+  render(<Model />);
+  const driver = screen.getByRole('spinbutton', { name: 'Revenue Growth (%) 2025' });
+  expect(driver).toHaveValue(8);
+  fireEvent.change(driver, { target: { value: '' } });
+  expect(driver).toHaveValue(null);
+  expect(driver).toHaveAttribute('placeholder', '5');
+  expect(screen.getByRole('cell', { name: '$105.0' })).toBeInTheDocument();
+});
+
+test('updates expected fair value live and preserves edited weights across scenarios', () => {
+  render(<Model />);
+  const bear = screen.getByRole('spinbutton', { name: 'Bear Probability (%)' });
+  const base = screen.getByRole('spinbutton', { name: 'Base Probability (%)' });
+  const bull = screen.getByRole('spinbutton', { name: 'Bull Probability (%)' });
+  expect(bear).toHaveValue(25);
+  expect(base).toHaveValue(50);
+  expect(bull).toHaveValue(25);
+  const summary = screen.getByRole('status');
+  const { bull: bullScenario } = buildDefaultScenarios(DEFAULT_DCF_ASSUMPTIONS, company);
+  const bullValue = calculateDCF(company, bullScenario.assumptions);
+  fireEvent.change(bear, { target: { value: '0' } });
+  fireEvent.change(base, { target: { value: '' } });
+  expect(within(summary).getByText(currency(bullValue.npvPerShareExitMultiple))).toBeInTheDocument();
+  expect(within(summary).getByText(currency(bullValue.npvPerSharePerpetuity))).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Bull · 25%' }));
+  expect(bear).toHaveValue(0);
+  expect(base).toHaveValue(null);
+  fireEvent.change(bull, { target: { value: '0' } });
+  expect(within(summary).getAllByText('N/A')).toHaveLength(2);
 });
 
 test('applies CAPM WACC and shows unavailable perpetuity without losing exit valuation', () => {

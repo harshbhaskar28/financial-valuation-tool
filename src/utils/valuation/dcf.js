@@ -79,7 +79,7 @@ function modelAssumptions(company, assumptions) {
   };
 }
 
-function projectYear(previousRevenue, growth, grossMargin, assumptions, index, year) {
+function projectYear(previousRevenue, previousNwcBalance, growth, grossMargin, assumptions, index, year) {
   const revenue = previousRevenue * (1 + growth / 100);
   const grossProfit = revenue * grossMargin;
   const ebitda = revenue * assumptions.ebitdaMargin[index] / 100;
@@ -88,10 +88,11 @@ function projectYear(previousRevenue, growth, grossMargin, assumptions, index, y
   const tax = ebit * assumptions.taxRate[index] / 100;
   const nopat = ebit - tax;
   const capex = revenue * assumptions.capexRate[index] / 100;
-  const nwcChange = (revenue - previousRevenue) * assumptions.nwcRate[index] / 100;
+  const nwcBalance = revenue * assumptions.nwcRate[index] / 100;
+  const nwcChange = nwcBalance - previousNwcBalance;
   return {
     year, revenue, cogs: revenue - grossProfit, grossProfit, opex: grossProfit - ebitda, ebitda,
-    da, ebit, tax, nopat, capex, nwcChange, fcf: nopat + da - capex - nwcChange
+    da, ebit, tax, nopat, capex, nwcBalance, nwcChange, fcf: nopat + da - capex - nwcChange
   };
 }
 
@@ -120,7 +121,7 @@ function valueForecast(forecast, grossMargin, assumptions) {
     ? finiteOrNull(projections.reduce((sum, row) => sum + row.pv, 0)) : null;
   const last = forecast[horizon - 1];
   const terminalProjection = validGrowth
-    ? projectYear(last.revenue, terminalGrowth, grossMargin, assumptions, horizon - 1, last.year + 1) : null;
+    ? projectYear(last.revenue, last.nwcBalance, terminalGrowth, grossMargin, assumptions, horizon - 1, last.year + 1) : null;
   const tvExitMultiple = terminalProjection && finiteOrNull(terminalProjection.ebitda * exitMultiple);
   const tvPerpetuity = validPerpetuity ? finiteOrNull(terminalProjection.fcf / ((wacc - terminalGrowth) / 100)) : null;
   const presentValue = (tv, period) => validDiscount && tv !== null
@@ -155,9 +156,10 @@ export function calculateDCF(companyData, dcfAssumptions = {}) {
   const assumptions = modelAssumptions(companyData, dcfAssumptions);
   const grossMargin = ratio(latest.grossProfit, latest.revenue) / 100;
   let revenue = latest.revenue;
+  let nwcBalance = finiteOrNull(operatingNwc(latest)) ?? 0;
   const forecast = assumptions.revenueGrowth.map((growth, i) => {
-    const projection = projectYear(revenue, growth, grossMargin, assumptions, i, Number(latest.year) + i + 1);
-    revenue = projection.revenue;
+    const projection = projectYear(revenue, nwcBalance, growth, grossMargin, assumptions, i, Number(latest.year) + i + 1);
+    ({ revenue, nwcBalance } = projection);
     return projection;
   });
   return { ...valueForecast(forecast, grossMargin, assumptions), assumptions, grossMargin };
@@ -230,25 +232,35 @@ export function solveReverseDcf(companyData, dcfAssumptions = {}, { method = 'pe
     impliedGrowthRate, converged: true, targetPrice, calculatedPrice, error: null
   });
   const tolerance = Math.max(1e-8, targetPrice * 1e-8);
-  let low = -30;
-  let high = 80;
-  let lowPrice = priceAt(low);
-  const highPrice = priceAt(high);
-  if (lowPrice === null || highPrice === null) {
+  const step = 5;
+  let previousPrice = null;
+  let hasPrice = false;
+  let bracket;
+  for (let growth = -30; growth <= 80; growth += step) {
+    const price = priceAt(growth);
+    if (price !== null) {
+      hasPrice = true;
+      if (Math.abs(price - targetPrice) <= tolerance) return solved(growth, price);
+      if (previousPrice !== null && (previousPrice < targetPrice) !== (price < targetPrice)) {
+        bracket = { low: growth - step, high: growth, lowIsBelow: previousPrice < targetPrice };
+        break;
+      }
+    }
+    previousPrice = price;
+  }
+  if (!hasPrice) {
     const { validationErrors } = calculateDCF(companyData, assumptions);
     return failure(validationErrors[0] ?? 'The valuation is unavailable with these assumptions.');
   }
-  if (Math.abs(lowPrice - targetPrice) <= tolerance) return solved(low, lowPrice);
-  if (Math.abs(highPrice - targetPrice) <= tolerance) return solved(high, highPrice);
-  if ((lowPrice < targetPrice) === (highPrice < targetPrice)) return failure('The target price is not bracketed by growth rates from -30% to 80%.');
+  if (!bracket) return failure('The target price is not bracketed by growth rates from -30% to 80%.');
+  let { low, high } = bracket;
   for (let i = 0; i < 100; i++) {
     const mid = (low + high) / 2;
     const price = priceAt(mid);
     if (price === null) break;
     if (Math.abs(price - targetPrice) <= tolerance) return solved(mid, price);
-    if ((price < targetPrice) === (lowPrice < targetPrice)) {
+    if ((price < targetPrice) === bracket.lowIsBelow) {
       low = mid;
-      lowPrice = price;
     } else {
       high = mid;
     }

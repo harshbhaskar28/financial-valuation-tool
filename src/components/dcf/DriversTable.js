@@ -36,6 +36,7 @@ export default function DriversTable({ assumptions, edits, years, onChange, disa
                       type="number"
                       step="any"
                       value={Number.isFinite(value) ? value : ''}
+                      placeholder={String(assumptions[key][index])}
                       onChange={(event) => {
                         const values = [...(edits[key] ?? assumptions[key])];
                         values[index] = inputNumber(event);

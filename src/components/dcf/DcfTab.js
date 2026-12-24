@@ -154,6 +154,10 @@ export default function DcfTab({ active = true, companyData, dcfAssumptions, onA
   const results = summary.scenarios[selected].dcfResults;
   const { assumptions, projections, validationErrors } = results;
   const update = (patch) => onAssumptionsChange({ ...dcfAssumptions, ...patch });
+  const updateProbability = (key, value) => {
+    const probability = Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : value;
+    setSavedScenarios((previous) => ({ ...previous, [key]: { ...previous[key], probability } }));
+  };
   const selectScenario = (key) => {
     if (key === selected) return;
     setSavedScenarios(scenarios);
@@ -183,24 +187,44 @@ export default function DcfTab({ active = true, companyData, dcfAssumptions, onA
             <p className="mt-1 text-sm text-slate-600">Each scenario has its own model assumptions.</p>
           </div>
           <div role="group" aria-label="Valuation scenario" className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
-            {Object.entries(CASES).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={key === selected}
-                disabled={loading}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium ${key === selected ? 'bg-blue-700 text-white' : 'text-slate-700 hover:bg-white'}`}
-                onClick={() => selectScenario(key)}
-              >{label} · {scenarios[key].probability}%</button>
-            ))}
+            {Object.entries(CASES).map(([key, label]) => {
+              const { probability } = scenarios[key];
+              return (
+                <div key={key} className="flex flex-col items-center gap-1">
+                  <button
+                    type="button"
+                    aria-pressed={key === selected}
+                    disabled={loading}
+                    className={`rounded-md px-3 py-1.5 text-sm font-medium ${key === selected ? 'bg-blue-700 text-white' : 'text-slate-700 hover:bg-white'}`}
+                    onClick={() => selectScenario(key)}
+                  >{label} · {Number.isFinite(probability) ? probability : 0}%</button>
+                  <label className="flex items-center gap-1 text-xs text-slate-700">
+                    <input
+                      aria-label={`${label} Probability (%)`}
+                      className={`${inputClass} max-w-[4.25rem] text-right`}
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="any"
+                      placeholder="0"
+                      value={Number.isFinite(probability) ? probability : ''}
+                      disabled={loading}
+                      onChange={(event) => updateProbability(key, inputNumber(event))}
+                    />
+                    %
+                  </label>
+                </div>
+              );
+            })}
           </div>
         </div>
         <div className="mt-4 rounded-lg bg-slate-50 p-3">
           <h3 className="text-sm font-semibold">Probability-Weighted Expected Fair Value</h3>
-          <p className="mt-1 text-sm text-slate-600">
+          <p role="status" className="mt-1 text-sm text-slate-600">
             Exit Multiple <strong className="mr-4 text-slate-900">{currency(summary.weightedFairValueExitMultiple)}</strong>
             Perpetuity <strong className="text-slate-900">{currency(summary.weightedFairValuePerpetuity)}</strong>
           </p>
+          <p className="mt-1 text-xs text-slate-600">Positive weights are normalized across scenarios. Blank weights count as zero.</p>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
           <label className="flex items-center gap-2 text-sm font-medium">

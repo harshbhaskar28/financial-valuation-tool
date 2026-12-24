@@ -80,6 +80,17 @@ test('models changes in operating NWC off incremental revenue, including the ter
   expect(calculateDCF(company, drivers).fullProjections[0].nwcChange).toBeCloseTo(1);
 });
 
+test('uses historical NWC and reflects changes in NWC rates even at flat revenue', () => {
+  const history = { financials: [{ ...company.financials[0], operatingNwc: 20 }] };
+  const result = calculateDCF(history, { ...assumptions, terminalGrowth: 5, nwcRate: [25, 15, 15, 15, 30] });
+  expect(result.fullProjections.map(({ nwcBalance }) => nwcBalance)).toEqual([25, 15, 15, 15, 30]);
+  expect(result.fullProjections.map(({ nwcChange }) => nwcChange)).toEqual([5, -10, 0, 0, 15]);
+  expect(result.fullProjections[0].fcf).toBeCloseTo(15);
+  expect(result.fullProjections[1].fcf).toBeCloseTo(30);
+  expect(result.terminalProjection.nwcBalance).toBeCloseTo(31.5);
+  expect(result.terminalProjection.nwcChange).toBeCloseTo(1.5);
+});
+
 test('pads historical driver defaults to 10 years and slices without mutating the original model', () => {
   const history = { financials: [
     { year: 2023, revenue: 80 },
@@ -158,6 +169,28 @@ test.each([['perpetuity', 'npvPerSharePerpetuity'], ['exitMultiple', 'npvPerShar
   expect(result).toMatchObject({ converged: true, targetPrice: price, error: null });
   expect(result.impliedGrowthRate).toBeCloseTo(12);
   expect(result.calculatedPrice).toBeCloseTo(price);
+});
+
+test('reverse DCF finds an interior bracket in a non-monotonic, working-capital-heavy model', () => {
+  const model = { ...assumptions, exitMultiple: 2, nwcRate: Array(5).fill(100) };
+  const priceAt = (growth) => calculateDCF(company, {
+    ...model, revenueGrowth: Array(5).fill(growth)
+  }).npvPerShareExitMultiple;
+  const targetPrice = 0.32;
+  expect(priceAt(-30)).toBeLessThan(targetPrice);
+  expect(priceAt(80)).toBeLessThan(targetPrice);
+  expect(priceAt(20)).toBeGreaterThan(targetPrice);
+  const result = solveReverseDcf(company, model, { method: 'exitMultiple', targetPrice });
+  expect(result).toMatchObject({ converged: true, error: null });
+  expect(result.impliedGrowthRate).toBeLessThan(20);
+  expect(priceAt(result.impliedGrowthRate)).toBeCloseTo(targetPrice, 7);
+});
+
+test('reverse DCF returns a grid point that matches the target exactly', () => {
+  const targetPrice = calculateDCF(company, { ...assumptions, revenueGrowth: Array(5).fill(15) }).npvPerSharePerpetuity;
+  expect(solveReverseDcf(company, assumptions, { targetPrice })).toMatchObject({
+    impliedGrowthRate: 15, converged: true, calculatedPrice: targetPrice, error: null
+  });
 });
 
 test('reverse DCF reports invalid inputs and an out-of-range market price', () => {
