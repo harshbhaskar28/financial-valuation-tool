@@ -135,7 +135,8 @@ const demoBalanceSheet = ({ revenue, nwc, cashAndCashEquivalents = revenue * 0.0
   const inventory = revenue * 0.09;
   const totalCurrentAssets = cashAndCashEquivalents + shortTermInvestments + accountsReceivable + inventory;
   const totalCurrentLiabilities = totalCurrentAssets - nwc;
-  const shortTermDebt = revenue * 0.05;
+  const excessCash = Math.max(0, cashAndCashEquivalents - revenue * 0.08);
+  const shortTermDebt = Math.min(totalDebt, revenue * 0.05 + excessCash);
   const longTermDebt = totalDebt - shortTermDebt;
   const totalLiabilities = totalCurrentLiabilities + longTermDebt + revenue * 0.06;
   const totalAssets = Math.max(revenue * 0.95, totalLiabilities + revenue * 0.3);

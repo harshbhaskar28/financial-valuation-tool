@@ -263,6 +263,7 @@ test('demo statements reconcile annual and quarterly flows and use point-in-time
   expect(statements.quarterly[7].balanceSheet).toEqual(annual.balanceSheet);
   expect(totalDebt).toBe(annual.balanceSheet.totalDebt);
   expect(cashAndCashEquivalents).toBe(annual.balanceSheet.cashAndCashEquivalents);
+  expect({ totalDebt, cashAndCashEquivalents }).toEqual({ totalDebt: 2000, cashAndCashEquivalents: 1500 });
   expect(operatingNwc).toBeCloseTo(-55.25);
   expect(financials[4]).toMatchObject({ totalDebt, cashAndCashEquivalents, operatingNwc });
 });
