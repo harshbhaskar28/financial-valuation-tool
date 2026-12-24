@@ -1,0 +1,57 @@
+/** @jest-environment node */
+
+import { buildDemoCompanyData, buildDemoCompData } from '../../services/api';
+import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivity } from '../valuation/dcf';
+import { buildValuationPdf } from './pdfExport';
+
+const companyData = buildDemoCompanyData('ACME');
+const dcfAssumptions = DEFAULT_DCF_ASSUMPTIONS;
+const dcfResults = calculateDCF(companyData, dcfAssumptions);
+const sensitivityData = generateSensitivity(dcfResults, dcfAssumptions);
+const params = { companyData, dcfAssumptions, dcfResults, sensitivityData };
+
+test('produces a US Letter PDF containing the demo badge, model, sensitivity, and peer benchmarks', () => {
+  const doc = buildValuationPdf({
+    ...params,
+    isDemoData: true,
+    comps: [buildDemoCompData('PEER')],
+    aiInsight: 'Illustrative AI commentary.'
+  });
+  const pdf = doc.output();
+  expect(pdf).toMatch(/^%PDF-/);
+  expect(pdf.trim()).toMatch(/%%EOF$/);
+  expect(doc.internal.pageSize.getWidth()).toBe(612);
+  expect(doc.internal.pageSize.getHeight()).toBe(792);
+  expect(pdf).toContain('ACME Corporation');
+  expect(pdf).toContain('DEMO DATA');
+  expect(pdf).toContain('Executive Valuation Summary');
+  expect(pdf).toContain('DCF Assumptions');
+  expect(pdf).toContain('Five-Year Projected Financials');
+  expect(pdf).toContain('Sensitivity | Implied Price Per Share');
+  expect(pdf).toContain(`$${dcfResults.npvPerShareExitMultiple.toFixed(2)}`);
+  expect(pdf).toContain(`$${sensitivityData[0][0].toFixed(2)}`);
+  expect(pdf).toContain('PEER Corp');
+  expect(pdf).toContain('Median');
+  expect(pdf).toContain('Mean');
+  expect(pdf).toContain('Illustrative AI commentary.');
+  expect(pdf).toContain('Not investment advice.');
+  expect(pdf).toContain(`1 / ${doc.getNumberOfPages()}`);
+});
+
+test('omits optional demo, comps, and commentary sections by default', () => {
+  const pdf = buildValuationPdf(params).output();
+  expect(pdf).toMatch(/^%PDF-/);
+  expect(pdf).not.toContain('DEMO DATA');
+  expect(pdf).not.toContain('Comparable Companies');
+  expect(pdf).not.toContain('AI-Generated Commentary');
+});
+
+test('keeps the report usable without a DCF and with an unavailable peer multiple', () => {
+  const pdf = buildValuationPdf({
+    ...params, dcfResults: null, comps: [{ ...buildDemoCompData('PEER'), ebitda: 0 }]
+  }).output();
+  expect(pdf).toContain('DCF valuation unavailable.');
+  expect(pdf).toContain('PEER Corp');
+  expect(pdf).toContain('N/A');
+  expect(pdf).not.toContain('Infinity');
+});

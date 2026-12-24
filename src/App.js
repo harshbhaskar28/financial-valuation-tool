@@ -9,7 +9,7 @@ import CompanySearchTab from './components/search/CompanySearchTab';
 import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany, fetchDetailedAIInsights } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
-import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS } from './utils/valuation/dcf';
+import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivity } from './utils/valuation/dcf';
 
 const RECENT_TICKERS_KEY = 'valuation.recentTickers';
 const RECENT_TICKERS_LIMIT = 5;
@@ -129,10 +129,33 @@ export default function App() {
     }
   };
 
+  const dcfResults = calculateDCF(companyData, dcfAssumptions);
+  const sensitivityData = generateSensitivity(dcfResults, dcfAssumptions);
+  const exportParams = { companyData, dcfAssumptions, dcfResults, sensitivityData, comps, aiInsight, isDemoData };
+
+  const handleExport = async (format, download) => {
+    try {
+      await download();
+    } catch {
+      setNotification({ type: 'error', message: `Could not export ${format}. Please try again.` });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 p-6">
       <div className="max-w-7xl mx-auto">
-        <Header companyData={companyData} onExport={() => exportValuationCsv(companyData, calculateDCF(companyData, dcfAssumptions))} />
+        <Header
+          companyData={companyData}
+          onExportCsv={() => handleExport('CSV', () => exportValuationCsv(companyData, dcfResults))}
+          onExportExcel={() => handleExport('Excel', async () => {
+            const { exportValuationExcel } = await import('./utils/export/excelExport');
+            exportValuationExcel(exportParams);
+          })}
+          onExportPdf={() => handleExport('PDF', async () => {
+            const { exportValuationPdf } = await import('./utils/export/pdfExport');
+            exportValuationPdf(exportParams);
+          })}
+        />
         <TabNav activeTab={activeTab} hasCompany={Boolean(companyData)} onTabChange={setActiveTab} />
         <main>
           {notification && (
