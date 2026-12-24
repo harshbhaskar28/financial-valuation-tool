@@ -27,13 +27,21 @@ export const priorLtm = (period, { annual, quarterly }) => {
     const values = trailing.map((quarter) => quarter.missingStatements.includes(section) ? null : quarter[section][field]);
     return [field, values.every(Number.isFinite) ? values.reduce((a, b) => a + b, 0) : null];
   }));
+  const reportedAnnual = annual.find((year) => year.date === last.date && !year.missingStatements.includes('incomeStatement'));
+  const incomeStatement = sum('incomeStatement');
+  const shareCounts = trailing
+    .filter((quarter) => !quarter.missingStatements.includes('incomeStatement'))
+    .map((quarter) => quarter.incomeStatement.dilutedShares)
+    .filter(Number.isFinite);
+  const meanShares = shareCounts.length ? shareCounts.reduce((a, b) => a + b, 0) / shareCounts.length : null;
+  const dilutedShares = reportedAnnual?.incomeStatement.dilutedShares ?? meanShares;
+  const eps = reportedAnnual?.incomeStatement.eps ??
+    (Number.isFinite(incomeStatement.netIncome) && Number.isFinite(dilutedShares) && dilutedShares > 0
+      ? incomeStatement.netIncome / dilutedShares : null);
   return {
     ...last,
     period: 'LTM',
-    incomeStatement: {
-      ...sum('incomeStatement'),
-      dilutedShares: last.incomeStatement.dilutedShares
-    },
+    incomeStatement: { ...incomeStatement, dilutedShares, eps },
     cashFlow: sum('cashFlow')
   };
 };
