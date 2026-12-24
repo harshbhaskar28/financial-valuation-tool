@@ -125,6 +125,16 @@ test('pads historical driver defaults to 10 years and slices without mutating th
   expect(resizeAssumptionsForHorizon({}, 5, company).taxRate).toEqual(Array(5).fill(25));
 });
 
+test.each([[-2, 25], [10.2, 25], [24, 25], [0, 0], [10, 50]])(
+  'uses historical tax expense %s on pretax income of 20 to default to %s%% tax',
+  (incomeTaxExpense, expectedTaxRate) => {
+    const history = { financials: [{ incomeBeforeTax: 20, incomeTaxExpense }] };
+    expect(resizeAssumptionsForHorizon({}, 5, history).taxRate).toEqual(Array(5).fill(expectedTaxRate));
+    expect(resizeAssumptionsForHorizon({ taxRate: [30] }, 5, history).taxRate)
+      .toEqual([30, ...Array(4).fill(expectedTaxRate)]);
+  }
+);
+
 test('mid-year discounting shifts forecast and perpetuity timing but not exit multiple timing', () => {
   const result = calculateDCF(company, { ...assumptions, horizon: 10, midYearConvention: true });
   const annual = calculateDCF(company, { ...assumptions, horizon: 10 });
