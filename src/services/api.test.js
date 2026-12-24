@@ -9,7 +9,8 @@ import {
   fetchComparableCompany,
   fetchDetailedAIInsights,
   fetchDriverCommentary,
-  fetchSuggestedPeers
+  fetchSuggestedPeers,
+  normalizeConsensus
 } from './api';
 import { calculateDCF } from '../utils/valuation/dcf';
 
@@ -226,7 +227,7 @@ test('uses the unified endpoint, converts units without filling gaps, and retain
   expect(warnings).toEqual(['Missing statements: balanceSheet']);
   expect(data).toMatchObject({
     ticker: 'TEST', name: 'Unified Co', currentPrice: 25, sharesOutstanding: 20, marketCap: 500,
-    currency: 'EUR', quoteCurrency: 'EUR', consensus: { mean: 30, source: 'alpha-vantage' },
+    currency: 'EUR', quoteCurrency: 'EUR', consensus: { mean: 30, source: 'alpha-vantage', estimates: null },
     financials: [{ year: 2023, grossProfit: null, capex: 0 }, { year: 2024, revenue: 120, nwc: null }],
     statements: {
       source: 'sec', currency: 'EUR', missingStatements: ['balanceSheet'],
@@ -237,6 +238,41 @@ test('uses the unified endpoint, converts units without filling gaps, and retain
       }
     }
   });
+});
+
+test('keeps annual estimates without a target and passes through consensus metadata', async () => {
+  const asOf = '2026-12-24T00:05:00.000Z';
+  const recommendation = { key: 'buy', mean: 2.3, counts: { strongBuy: 3, buy: 4, hold: 5, sell: 0, strongSell: 0 } };
+  const estimates = {
+    currentYear: {
+      period: '0y', endDate: '2026-12-31',
+      eps: { avg: -1.25, low: -2, high: 0, analystCount: 5 },
+      revenue: { avg: 10e9, low: 9e9, high: 11e9, analystCount: 7 }
+    },
+    nextYear: null
+  };
+  const analystConsensusMeta = { status: 'available', source: 'yahoo', checkedAt: asOf };
+  global.fetch.mockResolvedValueOnce(mockResponse({
+    profile: {},
+    quote: { currency: 'USD' },
+    financials: { annual: [], quarterly: [] },
+    analystConsensus: { source: 'yahoo', currency: 'USD', asOf, recommendation, estimates },
+    analystConsensusMeta
+  }));
+  const { data } = await fetchCompanyFinancials('test');
+  expect(data.analystConsensusMeta).toEqual(analystConsensusMeta);
+  expect(data.consensus).toMatchObject({ mean: null, median: null, source: 'yahoo', asOf, recommendation, estimates });
+});
+
+test('ignores unusable consensus estimates and retains unavailable check metadata', async () => {
+  expect(normalizeConsensus({ estimates: { currentYear: { period: '0y', eps: { avg: 'not a number' } } } })).toBeNull();
+  const analystConsensusMeta = { status: 'unavailable', source: 'none', checkedAt: '2026-12-24T00:05:00.000Z' };
+  global.fetch.mockResolvedValueOnce(mockResponse({
+    profile: {}, quote: {}, financials: { annual: [], quarterly: [] },
+    analystConsensus: null, analystConsensusMeta
+  }));
+  const { data } = await fetchCompanyFinancials('test');
+  expect(data).toMatchObject({ consensus: null, analystConsensusMeta });
 });
 
 test.each([
