@@ -379,6 +379,10 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
   expect(await screen.findByText('First Co memo.')).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+  await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expect.objectContaining({
+    aiInsight: 'First Co memo.'
+  })));
   userEvent.click(screen.getByRole('button', { name: 'How has free cash flow changed year over year?' }));
   expect(await screen.findByText('FY 2024 Revenue')).toBeInTheDocument();
 
@@ -397,6 +401,13 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   await screen.findByText('Next Co (NEXT)');
   expect(screen.queryByText('Demo Data:')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+  userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
+  userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+  const expected = expect.objectContaining({
+    companyData: expect.objectContaining({ ticker: 'NEXT' }), dcfResults: null, sensitivityData: null, aiInsight: ''
+  });
+  await waitFor(() => expect(exportValuationExcel).toHaveBeenCalledWith(expected));
+  await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expected));
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   expect(screen.getByText('No financial statements were reported for this view.')).toBeInTheDocument();
   expect(screen.queryByText('First Co memo.')).not.toBeInTheDocument();
