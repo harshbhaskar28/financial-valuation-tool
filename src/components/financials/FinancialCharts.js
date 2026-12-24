@@ -5,6 +5,12 @@ import { formatNullablePercent, formatSignedCurrency } from '../../utils/formatt
 import { periodLabel } from './periods';
 
 const margin = { top: 8, right: 12, bottom: 0, left: 4 };
+const trendLabels = {
+  annual: 'Annual Trends',
+  quarterly: 'Quarterly Trends',
+  ltm: 'LTM Trends',
+  'annual-ltm': 'Annual + LTM Trends'
+};
 const panels = [
   {
     title: 'Revenue & EBITDA Trend', type: 'line',
@@ -24,16 +30,16 @@ const panels = [
   }
 ];
 
-export default function FinancialCharts({ periods, quarterly, currency }) {
+export default function FinancialCharts({ periods, view, currency }) {
   const trend = periods.map((period) => ({
-    name: periodLabel(period),
+    name: period.period === 'LTM' ? 'LTM' : periodLabel(period),
     ...(!period.missingStatements.includes('incomeStatement') && period.incomeStatement),
     ...(!period.missingStatements.includes('cashFlow') && period.cashFlow),
     ...computeRatios(period)
   }));
   return (
     <section aria-labelledby="financial-trends">
-      <h3 id="financial-trends" className="mb-3 text-lg font-semibold text-slate-900">{quarterly ? 'Quarterly Trends' : 'Annual Trends'}</h3>
+      <h3 id="financial-trends" className="mb-3 text-lg font-semibold text-slate-900">{trendLabels[view]}</h3>
       <div className="grid gap-4 lg:grid-cols-2">
         {panels.map(({ title, type, series, percent, stack }) => {
           const Chart = type === 'line' ? LineChart : BarChart;

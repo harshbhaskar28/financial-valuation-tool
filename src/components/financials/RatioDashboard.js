@@ -30,7 +30,9 @@ export default function RatioDashboard({ latest, prior, currency }) {
   const renderValue = (value, unit) => unit === 'pct' ? formatNullablePercent(value) : unit === 'multiple' ? formatMultiple(value) : money(value);
   const renderDelta = (value, base, unit) => {
     if (!Number.isFinite(value) || !Number.isFinite(base)) return '—';
-    const delta = value - base;
+    const difference = value - base;
+    const halfDisplayUnit = unit === 'multiple' ? 0.005 : 0.05;
+    const delta = Math.abs(difference) < halfDisplayUnit ? 0 : difference;
     const sign = delta > 0 ? '+' : '';
     return sign + (unit === 'pct' ? formatNullablePercent(delta).replace('%', ' pp') : renderValue(delta, unit));
   };

@@ -1,7 +1,10 @@
 import { buildFallbackDcfAssumptions } from '../utils/valuation/dcf';
 import { calculateNetDebt, calculateTargetCompsRow } from '../utils/valuation/comps';
 import { computeCommonSize, computeYoYGrowth } from '../utils/financials/ratios';
-import { buildDemoStatements, normalizeLegacyStatements, normalizeStatements, summarizeStatements, toMillions } from './statements';
+import {
+  balanceSheetInputs, buildDemoStatements, latestBalanceSheetInputs,
+  normalizeLegacyStatements, normalizeStatements, summarizeStatements, toMillions
+} from './statements';
 
 export const API_BASE_URL = (process.env.REACT_APP_API_URL || 'https://financial-valuation-backend-ebwf.onrender.com').replace(/\/+$/, '');
 
@@ -57,7 +60,13 @@ export const buildDemoCompanyData = (ticker) => {
     fiftyTwoWeekHigh: 175,
     fiftyTwoWeekLow: 120
   };
-  return { ...data, statements: buildDemoStatements(data.financials) };
+  const statements = buildDemoStatements(data.financials);
+  return {
+    ...data,
+    ...latestBalanceSheetInputs(statements),
+    financials: data.financials.map((row, index) => ({ ...row, ...balanceSheetInputs(statements.annual[index]) })),
+    statements
+  };
 };
 
 export const buildDemoCompData = (ticker) => {
@@ -150,6 +159,7 @@ const fetchUnifiedCompany = async (symbol) => {
       name: profile.name || `${symbol} Corporation`,
       industry: profile.industry || 'Unclassified',
       sector: profile.sector || 'Unclassified',
+      ...latestBalanceSheetInputs(statements),
       financials,
       statements,
       currentPrice: price,
@@ -186,21 +196,21 @@ const fetchLegacyCompany = async (symbol) => {
     const marketCap = profileData.length ? inMillions(profile.mktCap) : 15000;
     const currentPrice = profileData.length ? asNumber(profile.price) : 150;
     const financials = summarizeStatements(statements.annual, true);
-    const { totalDebt, cashAndCashEquivalents, ebit, netIncome, dividendsPaid } = financials[financials.length - 1];
-    const netDebt = calculateNetDebt({ totalDebt, cashAndCashEquivalents });
+    const balance = latestBalanceSheetInputs(statements);
+    const { ebit, netIncome, dividendsPaid } = financials[financials.length - 1];
+    const netDebt = calculateNetDebt(balance);
     const companyInfo = {
       ticker: symbol,
       name: profile.companyName || `${symbol} Corporation`,
       industry: profile.industry || 'Technology',
       sector: profile.sector || 'Technology',
+      ...balance,
       financials,
       statements,
       quoteCurrency: profile.currency,
       currentPrice,
       sharesOutstanding: inMillions(profile.sharesOutstanding) ?? (marketCap !== null && currentPrice > 0 ? marketCap / currentPrice : null),
       marketCap,
-      totalDebt,
-      cashAndCashEquivalents,
       netDebt,
       enterpriseValue: marketCap === null ? null : marketCap + (netDebt ?? 0),
       evEstimated: netDebt === null,

@@ -1,10 +1,19 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { BarChart, LineChart } from 'recharts';
 import { askAIAnalyst, buildDemoCompanyData, fetchAIMemo } from '../../services/api';
 import { useAnalyst } from './AiMemoPanel';
 import FinancialsTab from './FinancialsTab';
 
-jest.mock('recharts', () => ({ ResponsiveContainer: () => null }));
+jest.mock('recharts', () => {
+  const Empty = () => null;
+  return {
+    ResponsiveContainer: ({ children }) => children,
+    BarChart: jest.fn(Empty),
+    LineChart: jest.fn(Empty),
+    Bar: Empty, CartesianGrid: Empty, Legend: Empty, Line: Empty, Tooltip: Empty, XAxis: Empty, YAxis: Empty
+  };
+});
 jest.mock('../../services/api', () => ({
   ...jest.requireActual('../../services/api'),
   askAIAnalyst: jest.fn(),
@@ -40,7 +49,37 @@ test('switches across all three statements and the annual, quarterly and LTM vie
   choose('Annual + LTM');
   expect(screen.getByRole('columnheader', { name: 'LTM · 2024-12-31' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'FY 2024' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Annual Trends' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Annual + LTM Trends' })).toBeInTheDocument();
+});
+
+test('passes the selected periods and the actual LTM data to all four charts', () => {
+  const company = buildDemoCompanyData('DEMO');
+  company.statements.ltm = {
+    ...company.statements.ltm,
+    incomeStatement: { ...company.statements.ltm.incomeStatement, revenue: 1600 },
+    cashFlow: { ...company.statements.ltm.cashFlow, freeCashFlow: 300 }
+  };
+  const expectTrends = (label, periods, ltmPoints = []) => {
+    expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
+    for (const chart of [LineChart, BarChart]) {
+      const calls = chart.mock.calls.slice(-2);
+      expect(calls).toHaveLength(2);
+      for (const [{ data }] of calls) {
+        expect(data.map(({ name }) => name)).toEqual(periods);
+        expect(data.filter(({ name }) => name === 'LTM')).toEqual(ltmPoints);
+      }
+    }
+  };
+  const annual = ['FY 2020', 'FY 2021', 'FY 2022', 'FY 2023', 'FY 2024'];
+  const ltmPoints = [expect.objectContaining({ name: 'LTM', revenue: 1600, freeCashFlow: 300 })];
+  render(<Explorer company={company} />);
+  expectTrends('Annual Trends', annual);
+  choose('Quarterly');
+  expectTrends('Quarterly Trends', company.statements.quarterly.map(({ date }) => date));
+  choose('LTM');
+  expectTrends('LTM Trends', ['LTM'], ltmPoints);
+  choose('Annual + LTM');
+  expectTrends('Annual + LTM Trends', [...annual, 'LTM'], ltmPoints);
 });
 
 test('returns to an available view when refreshed company data no longer has LTM', () => {
@@ -80,6 +119,25 @@ test('shows grouped ratios and latest versus prior period changes', () => {
   expect(cells('Profitability', /^Gross Margin /)[0]).toHaveTextContent('41.9%');
   expect(cells('Profitability', /^Gross Margin /)[1]).toHaveTextContent('+0.5 pp');
   expect(screen.getByText(/FY 2024 vs. FY 2023/)).toBeInTheDocument();
+});
+
+test('shows tiny positive and negative changes as unsigned zero at the displayed precision', () => {
+  const company = buildDemoCompanyData('DEMO');
+  const [prior, latest] = company.statements.annual.slice(-2);
+  Object.assign(prior.incomeStatement, { revenue: 100, grossProfit: 40, ebit: 20 });
+  Object.assign(latest.incomeStatement, { revenue: 100, grossProfit: 39.96, ebit: 20.04 });
+  Object.assign(prior.balanceSheet, {
+    totalCurrentAssets: 200, totalCurrentLiabilities: 100, cashAndCashEquivalents: 20, shortTermInvestments: 10
+  });
+  Object.assign(latest.balanceSheet, {
+    totalCurrentAssets: 200.04, totalCurrentLiabilities: 100, cashAndCashEquivalents: 19.98, shortTermInvestments: 10
+  });
+
+  render(<Explorer company={company} />);
+  expect(cells('Liquidity', /^Current Ratio /)[1]).toHaveTextContent(/^0\.00×$/);
+  expect(cells('Liquidity', /^Cash Ratio /)[1]).toHaveTextContent(/^0\.00×$/);
+  expect(cells('Profitability', /^Gross Margin /)[1]).toHaveTextContent(/^0\.0 pp$/);
+  expect(cells('Profitability', /^Operating \(EBIT\) Margin /)[1]).toHaveTextContent(/^0\.0 pp$/);
 });
 
 test('marks selected missing statements and shows empty views without fabricating metrics', () => {

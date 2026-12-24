@@ -81,11 +81,36 @@ export const normalizeLegacyStatements = (income, balance, cashFlow, profile) =>
     ltm: null
   });
 
+export const balanceSheetInputs = (period) => {
+  const balance = period && !period.missingStatements.includes('balanceSheet') ? period.balanceSheet : {};
+  const {
+    totalDebt = null, cashAndCashEquivalents = null, shortTermInvestments = null,
+    accountsReceivable = null, inventory = null, accountsPayable = null,
+    totalCurrentAssets = null, totalCurrentLiabilities = null, shortTermDebt = null
+  } = balance;
+  const operatingNwc = [totalCurrentAssets, totalCurrentLiabilities, cashAndCashEquivalents, shortTermDebt].every(Number.isFinite)
+    ? totalCurrentAssets - cashAndCashEquivalents - (shortTermInvestments ?? 0) - (totalCurrentLiabilities - shortTermDebt)
+    : null;
+  return {
+    totalDebt, cashAndCashEquivalents, shortTermInvestments, accountsReceivable, inventory, accountsPayable,
+    totalCurrentAssets, totalCurrentLiabilities, shortTermDebt, operatingNwc
+  };
+};
+
+export const latestBalanceSheetInputs = ({ annual, quarterly, ltm }) => {
+  const latest = [...annual, ...quarterly, ltm].reduce((latest, period) =>
+    period && !period.missingStatements.includes('balanceSheet') && (!latest || period.date > latest.date)
+      ? period : latest, null);
+  return balanceSheetInputs(latest);
+};
+
 export const summarizeStatements = (annual, legacy = false) => annual.slice(-5).map((period) => {
-  const { incomeStatement: income, balanceSheet: balance, cashFlow } = period;
+  const { incomeStatement: income, cashFlow } = period;
+  const balance = balanceSheetInputs(period);
   const { totalCurrentAssets, totalCurrentLiabilities } = balance;
   const missing = legacy ? 0 : null;
   return {
+    ...balance,
     year: Number(period.date?.slice(0, 4)),
     revenue: income.revenue ?? missing,
     cogs: income.costOfRevenue ?? missing,
@@ -100,26 +125,23 @@ export const summarizeStatements = (annual, legacy = false) => annual.slice(-5).
     depAmort: income.depreciationAndAmortization ?? missing,
     ebit: income.ebit,
     netIncome: income.netIncome,
-    dividendsPaid: cashFlow.dividendsPaid,
-    totalDebt: balance.totalDebt,
-    cashAndCashEquivalents: balance.cashAndCashEquivalents
+    dividendsPaid: cashFlow.dividendsPaid
   };
 });
 
-const demoBalanceSheet = ({ revenue, nwc }) => {
-  const cashAndCashEquivalents = revenue * 0.08;
+const demoBalanceSheet = ({ revenue, nwc, cashAndCashEquivalents = revenue * 0.08, totalDebt = revenue * 0.28 }) => {
   const shortTermInvestments = revenue * 0.025;
   const accountsReceivable = revenue * 0.12;
   const inventory = revenue * 0.09;
   const totalCurrentAssets = cashAndCashEquivalents + shortTermInvestments + accountsReceivable + inventory;
   const totalCurrentLiabilities = totalCurrentAssets - nwc;
-  const totalAssets = revenue * 0.95;
   const shortTermDebt = revenue * 0.05;
-  const longTermDebt = revenue * 0.23;
+  const longTermDebt = totalDebt - shortTermDebt;
   const totalLiabilities = totalCurrentLiabilities + longTermDebt + revenue * 0.06;
+  const totalAssets = Math.max(revenue * 0.95, totalLiabilities + revenue * 0.3);
   return {
     cashAndCashEquivalents, shortTermInvestments, accountsReceivable, inventory, totalCurrentAssets, totalAssets,
-    accountsPayable: revenue * 0.12, shortTermDebt, longTermDebt, totalDebt: shortTermDebt + longTermDebt,
+    accountsPayable: revenue * 0.12, shortTermDebt, longTermDebt, totalDebt,
     totalCurrentLiabilities, totalLiabilities, preferredStock: 0, minorityInterest: 0,
     totalEquity: totalAssets - totalLiabilities
   };
@@ -130,8 +152,8 @@ const demoPeriod = (row, date, period, weight, balanceSheet) => {
   const ebit = ebitda - depAmort;
   const interestExpense = balanceSheet.totalDebt * 0.045;
   const incomeBeforeTax = ebit - interestExpense;
-  const incomeTaxExpense = incomeBeforeTax * 0.21;
-  const netIncome = incomeBeforeTax - incomeTaxExpense;
+  const netIncome = row.netIncome ?? incomeBeforeTax * 0.79;
+  const incomeTaxExpense = incomeBeforeTax - netIncome;
   const scale = (items) => Object.fromEntries(Object.entries(items).map(([key, value]) => [key, value * weight]));
   return {
     date, period, balanceSheet, missingStatements: [],
@@ -147,7 +169,7 @@ const demoPeriod = (row, date, period, weight, balanceSheet) => {
     cashFlow: scale({
       operatingCashFlow: fcf + capex, capitalExpenditure: capex, freeCashFlow: fcf,
       depreciationAndAmortization: depAmort, stockBasedCompensation: revenue * 0.018,
-      dividendsPaid: netIncome * 0.25, shareRepurchases: netIncome * 0.2
+      dividendsPaid: row.dividendsPaid ?? netIncome * 0.25, shareRepurchases: netIncome * 0.2
     })
   };
 };
@@ -161,9 +183,12 @@ export const buildDemoStatements = (financials) => {
     const previous = financials[financials.length - 3 + yearIndex];
     return weights.map((weight, quarter) => {
       const elapsed = (quarter + 1) / 4;
+      const interpolate = (field) => previous[field] + (row[field] - previous[field]) * elapsed;
       const balance = demoBalanceSheet({
-        revenue: previous.revenue + (row.revenue - previous.revenue) * elapsed,
-        nwc: previous.nwc + (row.nwc - previous.nwc) * elapsed
+        revenue: interpolate('revenue'),
+        nwc: interpolate('nwc'),
+        cashAndCashEquivalents: interpolate('cashAndCashEquivalents'),
+        totalDebt: interpolate('totalDebt')
       });
       const result = demoPeriod(row, `${row.year}-${dates[quarter]}`, 'Q', weight, demoBalanceSheet(row));
       return { ...result, balanceSheet: balance };

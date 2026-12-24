@@ -11,13 +11,12 @@ export default function FinancialsTab({ companyData, analyst, loading }) {
   const [requestedView, setView] = useState(null);
   const options = [
     ['annual', 'Annual', !annual.length && !!quarterly.length], ['quarterly', 'Quarterly', !quarterly.length],
-    ['ltm', 'LTM', !ltm], ['both', 'Annual + LTM', !ltm || !annual.length]
+    ['ltm', 'LTM', !ltm], ['annual-ltm', 'Annual + LTM', !ltm || !annual.length]
   ];
   const view = options.find(([key, , disabled]) => key === requestedView && !disabled)?.[0]
     ?? (annual.length || !quarterly.length ? 'annual' : 'quarterly');
-  const isQuarterly = view === 'quarterly';
-  const history = isQuarterly ? quarterly : annual;
-  const periods = view === 'ltm' ? [ltm] : view === 'both' ? [...annual, ltm] : history;
+  const periodsByView = { annual, quarterly, ltm: [ltm], 'annual-ltm': [...annual, ltm] };
+  const periods = periodsByView[view];
   const latest = periods[periods.length - 1];
   const prior = latest?.period === 'LTM' ? priorLtm(latest, statements) : periods[periods.length - 2];
 
@@ -40,7 +39,7 @@ export default function FinancialsTab({ companyData, analyst, loading }) {
       </div>
       <StatementTable data={statements} periods={periods} />
       <RatioDashboard latest={latest} prior={prior} currency={currency} />
-      <FinancialCharts periods={history} quarterly={isQuarterly} currency={currency} />
+      <FinancialCharts periods={periods} view={view} currency={currency} />
       <AiMemoPanel company={companyData} analyst={analyst} disabled={loading} />
     </div>
   );

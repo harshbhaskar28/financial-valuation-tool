@@ -17,8 +17,8 @@ const income = [
   { date: '2023-12-31', revenue: 100000000, ebitda: 22000000 }
 ];
 const balance = [
-  { totalCurrentAssets: 30000000, totalCurrentLiabilities: 20000000, totalDebt: 140000000, cashAndCashEquivalents: 30000000 },
-  { totalCurrentAssets: 25000000, totalCurrentLiabilities: 21000000 }
+  { totalCurrentAssets: 30000000, totalCurrentLiabilities: 20000000, totalDebt: 140000000, cashAndCashEquivalents: 30000000, shortTermDebt: 3000000, shortTermInvestments: 2000000 },
+  { totalCurrentAssets: 25000000, totalCurrentLiabilities: 21000000, totalDebt: 10000000, cashAndCashEquivalents: 4000000 }
 ];
 const cashFlow = [
   { capitalExpenditure: -4000000, freeCashFlow: 16000000, dividendsPaid: 3000000 },
@@ -74,9 +74,10 @@ test('fetches all four live datasets and returns normalized financials oldest fi
       dividendsPaid: 3,
       fiftyTwoWeekHigh: 30,
       fiftyTwoWeekLow: 20,
+      operatingNwc: -19,
       financials: [
-        expect.objectContaining({ year: 2023, revenue: 100, capex: 2, nwc: 4, fcf: 12 }),
-        expect.objectContaining({ year: 2024, revenue: 120, capex: 4, nwc: 10, fcf: 16, ebit: 20, netIncome: 10, dividendsPaid: 3, totalDebt: 140, cashAndCashEquivalents: 30 })
+        expect.objectContaining({ year: 2023, revenue: 100, capex: 2, nwc: 4, fcf: 12, totalDebt: 10, cashAndCashEquivalents: 4, operatingNwc: null }),
+        expect.objectContaining({ year: 2024, revenue: 120, capex: 4, nwc: 10, fcf: 16, ebit: 20, netIncome: 10, dividendsPaid: 3, totalDebt: 140, cashAndCashEquivalents: 30, operatingNwc: -19 })
       ]
     })
   });
@@ -100,6 +101,9 @@ test('keeps live income and cash flow when the balance sheet is empty', async ()
 
   await expect(fetchCompanyFinancials('test')).resolves.toMatchObject({
     data: {
+      totalDebt: null,
+      cashAndCashEquivalents: null,
+      operatingNwc: null,
       financials: [
         { year: 2023, revenue: 100, nwc: 0, capex: 2, fcf: 12 },
         { year: 2024, revenue: 120, nwc: 0, capex: 4, fcf: 16 }
@@ -202,8 +206,39 @@ test('matches legacy periods by fiscal date instead of borrowing numbers from a 
   ]);
 });
 
+test('passes DCF balance sheet inputs through in millions for each year and uses the latest reported period for the bridge', async () => {
+  const period = (date, period, balanceSheet) => ({ date, period, balanceSheet });
+  const annualBalance = {
+    totalDebt: 40e6, cashAndCashEquivalents: 14e6, shortTermInvestments: 3e6,
+    totalCurrentAssets: 60e6, totalCurrentLiabilities: 35e6, shortTermDebt: 5e6,
+    accountsReceivable: 12e6, inventory: 8e6, accountsPayable: 15e6
+  };
+  global.fetch.mockResolvedValueOnce(mockResponse({
+    profile: { name: 'Bridge Co' },
+    quote: {},
+    financials: {
+      annual: [period('2024-12-31', 'FY', annualBalance), period('2023-12-31', 'FY', { totalDebt: 33e6, cashAndCashEquivalents: 8e6 })],
+      quarterly: [period('2025-06-30', 'Q'), period('2025-03-31', 'Q', {
+        ...annualBalance, totalDebt: 45e6, cashAndCashEquivalents: 16e6, shortTermInvestments: null
+      })],
+      ltm: null
+    }
+  }));
+  const { data } = await fetchCompanyFinancials('bridge');
+  expect(data).toMatchObject({
+    totalDebt: 45, cashAndCashEquivalents: 16, shortTermInvestments: null, operatingNwc: 14,
+    financials: [
+      { year: 2023, totalDebt: 33, cashAndCashEquivalents: 8, operatingNwc: null },
+      {
+        year: 2024, totalDebt: 40, cashAndCashEquivalents: 14, shortTermInvestments: 3,
+        accountsReceivable: 12, inventory: 8, accountsPayable: 15, nwc: 25, operatingNwc: 13
+      }
+    ]
+  });
+});
+
 test('demo statements reconcile annual and quarterly flows and use point-in-time balances', () => {
-  const { statements } = buildDemoCompanyData('test');
+  const { statements, financials, totalDebt, cashAndCashEquivalents, operatingNwc } = buildDemoCompanyData('test');
   expect(statements).toMatchObject({ source: 'demo', currency: 'USD', missingStatements: [] });
   expect(statements.annual).toHaveLength(5);
   expect(statements.quarterly).toHaveLength(8);
@@ -211,6 +246,10 @@ test('demo statements reconcile annual and quarterly flows and use point-in-time
   expect(statements.ltm).toEqual({ ...annual, period: 'LTM' });
   expect(statements.quarterly.slice(-4).reduce((sum, row) => sum + row.cashFlow.freeCashFlow, 0)).toBeCloseTo(annual.cashFlow.freeCashFlow);
   expect(statements.quarterly[7].balanceSheet).toEqual(annual.balanceSheet);
+  expect(totalDebt).toBe(annual.balanceSheet.totalDebt);
+  expect(cashAndCashEquivalents).toBe(annual.balanceSheet.cashAndCashEquivalents);
+  expect(operatingNwc).toBeCloseTo(-55.25);
+  expect(financials[4]).toMatchObject({ totalDebt, cashAndCashEquivalents, operatingNwc });
 });
 
 test('falls back to demo company data after a network error', async () => {
