@@ -53,8 +53,9 @@ export default function ExecutiveVerdict({
       <div role="region" aria-label="Valuation and company questions" className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <PriceTargetCard
           compact preliminary={preliminary} pending={loading && !mismatch}
-          priceTarget={priceTarget} consensus={consensus}
+          priceTarget={priceTarget} consensus={consensus} analystConsensusMeta={company.analystConsensusMeta}
           currentPrice={company.currentPrice} currency={company.quoteCurrency}
+          estimateCurrency={company.currency}
           unavailableReason={mismatch ? 'The model cannot compare prices when the reporting and quote currencies differ.' : undefined}
         >
           {!loading && (

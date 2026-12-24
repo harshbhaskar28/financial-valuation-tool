@@ -88,7 +88,8 @@ export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssu
   });
   return (
     <div className="space-y-6">
-      <PriceTargetCard priceTarget={priceTarget} consensus={consensus} currentPrice={data.currentPrice} currency={companyData.quoteCurrency} />
+      <PriceTargetCard priceTarget={priceTarget} consensus={consensus} analystConsensusMeta={companyData.analystConsensusMeta}
+        currentPrice={data.currentPrice} currency={companyData.quoteCurrency} estimateCurrency={companyData.currency} />
 
       <section className="workspace-card p-4 sm:p-6">
         <h2 className="text-xl font-semibold">Valuation Football Field</h2>
