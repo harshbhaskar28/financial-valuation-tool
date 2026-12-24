@@ -23,11 +23,11 @@ export const exportValuationCsv = (companyData, dcfResults) => {
   csv += `Terminal Value (Exit Multiple),${dcfResults.tvExitMultiple.toFixed(1)}\n`;
   csv += `PV of Terminal Value (Exit Multiple),${dcfResults.pvTVExitMultiple.toFixed(1)}\n`;
   csv += `Enterprise Value (Exit Multiple),${dcfResults.evExitMultiple.toFixed(1)}\n`;
-  csv += `NPV per Share (Exit Multiple),${dcfResults.npvPerShareExitMultiple.toFixed(2)}\n`;
+  csv += `NPV per Share (Exit Multiple),${dcfResults.npvPerShareExitMultiple?.toFixed(2) ?? ''}\n`;
   csv += `\nTerminal Value (Perpetuity),${dcfResults.tvPerpetuity.toFixed(1)}\n`;
   csv += `PV of Terminal Value (Perpetuity),${dcfResults.pvTVPerpetuity.toFixed(1)}\n`;
   csv += `Enterprise Value (Perpetuity),${dcfResults.evPerpetuity.toFixed(1)}\n`;
-  csv += `NPV per Share (Perpetuity),${dcfResults.npvPerSharePerpetuity.toFixed(2)}\n`;
+  csv += `NPV per Share (Perpetuity),${dcfResults.npvPerSharePerpetuity?.toFixed(2) ?? ''}\n`;
 
   // Create download
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

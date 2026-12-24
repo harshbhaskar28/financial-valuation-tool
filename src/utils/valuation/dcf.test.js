@@ -49,3 +49,14 @@ test('returns no valuation or sensitivity when required data is missing', () => 
   expect(calculateDCF({ financials: [] }, assumptions)).toBeNull();
   expect(generateSensitivity(null, assumptions)).toEqual([]);
 });
+
+test.each([null, 0])('keeps enterprise values but returns no per-share estimates with %s shares', (sharesOutstanding) => {
+  const inputs = { ...assumptions, sharesOutstanding };
+  const results = calculateDCF(company, inputs);
+
+  expect(results.evExitMultiple).toBeGreaterThan(0);
+  expect(results.evPerpetuity).toBeGreaterThan(0);
+  expect(results.npvPerShareExitMultiple).toBeNull();
+  expect(results.npvPerSharePerpetuity).toBeNull();
+  expect(generateSensitivity(results, inputs)).toEqual(Array.from({ length: 5 }, () => Array(5).fill(null)));
+});

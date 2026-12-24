@@ -28,6 +28,7 @@ export const buildFallbackDcfAssumptions = (company) => {
 
 export const calculateDCF = (companyData, dcfAssumptions) => {
   if (!companyData?.financials?.length) return null;
+  const { sharesOutstanding } = dcfAssumptions;
 
   const latestYear = companyData.financials[companyData.financials.length - 1];
   const projections = [];
@@ -133,24 +134,26 @@ export const calculateDCF = (companyData, dcfAssumptions) => {
     pvTVPerpetuity,
     evExitMultiple,
     evPerpetuity,
-    npvPerShareExitMultiple: evExitMultiple / dcfAssumptions.sharesOutstanding,
-    npvPerSharePerpetuity: evPerpetuity / dcfAssumptions.sharesOutstanding
+    npvPerShareExitMultiple: sharesOutstanding > 0 ? evExitMultiple / sharesOutstanding : null,
+    npvPerSharePerpetuity: sharesOutstanding > 0 ? evPerpetuity / sharesOutstanding : null
   };
 };
 
 export const generateSensitivity = (dcfResults, dcfAssumptions) => {
   if (!dcfResults) return [];
+  const { sharesOutstanding } = dcfAssumptions;
 
   const waccRange = [8, 9, 10, 11, 12];
   const growthRange = [1.5, 2.0, 2.5, 3.0, 3.5];
 
   return waccRange.map(wacc => {
     return growthRange.map(growth => {
+      if (!(sharesOutstanding > 0)) return null;
       const finalFCF = dcfResults.terminalProjection.fcf;
       const tv = finalFCF / ((wacc - growth) / 100);
       const pvTV = tv / Math.pow(1 + wacc / 100, 5);
       const ev = dcfResults.pvForecast + pvTV;
-      return ev / dcfAssumptions.sharesOutstanding;
+      return ev / sharesOutstanding;
     });
   });
 };

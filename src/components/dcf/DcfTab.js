@@ -2,7 +2,10 @@ import React from 'react';
 import AlertBanner from '../common/AlertBanner';
 import { formatCurrency, formatPercent } from '../../utils/formatters';
 
+const formatPerShare = (value) => value === null ? '—' : formatCurrency(value, 2);
+
 export default function DcfTab({ companyData, dcfResults, sensitivityData, dcfAssumptions, onAssumptionsChange, aiAssumptionsStatus, loading }) {
+  const hasPerShareValue = dcfResults.npvPerShareExitMultiple !== null && dcfResults.npvPerSharePerpetuity !== null;
   return (
     <div className="space-y-6">
       {loading ? (
@@ -283,7 +286,7 @@ export default function DcfTab({ companyData, dcfResults, sensitivityData, dcfAs
             </div>
             <div className="flex justify-between">
               <span className="font-bold">NPV per Share</span>
-              <span className="font-bold text-green-600 font-mono">{formatCurrency(dcfResults.npvPerShareExitMultiple, 2)}</span>
+              <span className="font-bold text-green-600 font-mono">{formatPerShare(dcfResults.npvPerShareExitMultiple)}</span>
             </div>
           </div>
         </div>
@@ -317,7 +320,7 @@ export default function DcfTab({ companyData, dcfResults, sensitivityData, dcfAs
             </div>
             <div className="flex justify-between">
               <span className="font-bold">NPV per Share</span>
-              <span className="font-bold text-green-600 font-mono">{formatCurrency(dcfResults.npvPerSharePerpetuity, 2)}</span>
+              <span className="font-bold text-green-600 font-mono">{formatPerShare(dcfResults.npvPerSharePerpetuity)}</span>
             </div>
           </div>
         </div>
@@ -345,7 +348,7 @@ export default function DcfTab({ companyData, dcfResults, sensitivityData, dcfAs
                   <td className="p-2 font-medium">{wacc}%</td>
                   {sensitivityData[i].map((val, j) => (
                     <td key={j} className={`p-2 text-center font-mono ${wacc === dcfAssumptions.wacc && j === 2 ? 'font-bold bg-blue-200' : ''}`}>
-                      {formatCurrency(val, 2)}
+                      {formatPerShare(val)}
                     </td>
                   ))}
                 </tr>
@@ -366,20 +369,22 @@ export default function DcfTab({ companyData, dcfResults, sensitivityData, dcfAs
           <div>
             <p className="text-sm text-gray-600 mb-1">DCF Fair Value Range</p>
             <p className="text-2xl font-bold text-green-600 font-mono">
-              {formatCurrency(Math.min(dcfResults.npvPerShareExitMultiple, dcfResults.npvPerSharePerpetuity), 2)} -
-              {formatCurrency(Math.max(dcfResults.npvPerShareExitMultiple, dcfResults.npvPerSharePerpetuity), 2)}
+              {hasPerShareValue
+                ? `${formatPerShare(Math.min(dcfResults.npvPerShareExitMultiple, dcfResults.npvPerSharePerpetuity))} - ${formatPerShare(Math.max(dcfResults.npvPerShareExitMultiple, dcfResults.npvPerSharePerpetuity))}`
+                : '—'}
             </p>
           </div>
           <div>
             <p className="text-sm text-gray-600 mb-1">Upside/Downside</p>
-            <p className={`text-2xl font-bold ${((dcfResults.npvPerShareExitMultiple + dcfResults.npvPerSharePerpetuity) / 2 - companyData.currentPrice) > 0 ? 'text-green-600' : 'text-red-600'}`}>
-              {formatPercent(((dcfResults.npvPerShareExitMultiple + dcfResults.npvPerSharePerpetuity) / 2 / companyData.currentPrice - 1) * 100)}
+            <p className={`text-2xl font-bold ${!hasPerShareValue ? 'text-gray-600' : ((dcfResults.npvPerShareExitMultiple + dcfResults.npvPerSharePerpetuity) / 2 - companyData.currentPrice) > 0 ? 'text-green-600' : 'text-red-600'}`}>
+              {hasPerShareValue ? formatPercent(((dcfResults.npvPerShareExitMultiple + dcfResults.npvPerSharePerpetuity) / 2 / companyData.currentPrice - 1) * 100) : '—'}
             </p>
           </div>
         </div>
         <div className="p-4 bg-white rounded-lg">
           <p className="text-sm font-medium">
-            {dcfResults.npvPerShareExitMultiple > companyData.currentPrice && dcfResults.npvPerSharePerpetuity > companyData.currentPrice
+            {!hasPerShareValue ? 'Enter shares outstanding to calculate per-share valuation.'
+              : dcfResults.npvPerShareExitMultiple > companyData.currentPrice && dcfResults.npvPerSharePerpetuity > companyData.currentPrice
               ? '✅ Stock appears undervalued based on DCF analysis. Both terminal value methods suggest upside potential.'
               : dcfResults.npvPerShareExitMultiple < companyData.currentPrice && dcfResults.npvPerSharePerpetuity < companyData.currentPrice
               ? '⚠️ Stock appears overvalued based on DCF analysis. Both terminal value methods suggest the current price exceeds intrinsic value.'
