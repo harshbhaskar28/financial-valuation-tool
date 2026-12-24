@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import { buildDemoCompanyData, buildDemoCompData } from '../../services/api';
+import { calculateCompsSummary, calculateTargetCompsRow } from '../valuation/comps';
 import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from '../valuation/dcf';
 import { buildValuationWorkbook } from './excelExport';
 
@@ -145,13 +146,39 @@ test.each([
 
 test('calculates peer-only median and mean, excluding undefined multiples', () => {
   const peers = [1000, 500, 100].map((revenue, index) => ({
-    ...buildDemoCompData(`PEER${index}`), enterpriseValue: 1000, revenue, ebitda: 0
+    ...calculateTargetCompsRow({
+      name: `Peer ${index}`, marketCap: 900, totalDebt: 120, cash: 20,
+      financials: [{ revenue: revenue / 2 }, { revenue, ebitda: 0, ebit: 50, netIncome: 30, fcf: 45 }]
+    }),
+    totalDebt: 120, cash: 20
   }));
   const { Sheets } = buildValuationWorkbook({ ...params, comps: peers });
-  expect(Sheets.Comps.G3).toMatchObject({ f: 'IFERROR(D3/E3,"")', v: 15500 / 1550 });
-  expect(Sheets.Comps.G7).toMatchObject({ f: expect.stringContaining('MEDIAN(G4:G6)'), v: 2 });
-  expect(Sheets.Comps.G8).toMatchObject({ f: expect.stringContaining('AVERAGE(G4:G6)'), v: 13 / 3 });
+  expect(Sheets.Comps.D3).toMatchObject({ f: expect.stringContaining('Q3-R3'), v: 15500 });
+  expect(Sheets.Comps.G3).toMatchObject({ f: expect.stringContaining('D3/E3'), v: 15500 / 1550 });
+  expect(Sheets.Comps.D4).toMatchObject({ f: expect.stringContaining('Q4-R4'), v: 1000 });
+  expect(Sheets.Comps.I4).toMatchObject({ f: expect.stringContaining('D4/N4'), v: 20 });
+  expect(Sheets.Comps.J4).toMatchObject({ f: expect.stringContaining('C4/O4'), v: 30 });
+  expect(Sheets.Comps.K4).toMatchObject({ f: expect.stringContaining('C4/P4'), v: 20 });
+  expect(Sheets.Comps.L4.v).toBe(1);
+  expect(Sheets.Comps.M4.v).toBe(0);
+  expect(Sheets.Comps.G7).toMatchObject({ f: expect.stringContaining('PERCENTILE(G4:G6,0.25)'), v: 1.5 });
+  expect(Sheets.Comps.G8).toMatchObject({ f: expect.stringContaining('MEDIAN(G4:G6)'), v: 2 });
+  expect(Sheets.Comps.G9).toMatchObject({ f: expect.stringContaining('AVERAGE(G4:G6)'), v: 13 / 3 });
+  expect(Sheets.Comps.G10).toMatchObject({ f: expect.stringContaining('PERCENTILE(G4:G6,0.75)'), v: 6 });
   expect(Sheets.Comps.H7.v).toBe('');
+  expect(Sheets.Comps.L7.v).toBe(calculateCompsSummary(peers).revenueGrowth.p25 / 100);
+});
+
+test('uses the engine EV fallback and explicit overrides when net debt inputs are incomplete', () => {
+  const target = { ...companyData, totalDebt: 50, netDebt: null, enterpriseValue: null,
+    cashAndCashEquivalents: null, financials: [{ revenue: 200 }] };
+  const workbook = (company) => buildValuationWorkbook({ companyData: company }).Sheets.Comps;
+  expect(workbook(target).D3.v).toBe(target.marketCap);
+  expect(workbook(target).U3.v).toBe('Estimated');
+  expect(workbook(target).A5.v).toMatch(/estimated EV uses market cap/i);
+  expect(workbook({ ...target, cashAndEquivalents: 25 }).D3.v).toBe(target.marketCap + 25);
+  expect(workbook({ ...target, netDebt: 75 }).S3.v).toBe(75);
+  expect(workbook({ ...target, enterpriseValue: 1234 }).T3.v).toBe(1234);
 });
 
 test('labels only demo peers as demo in the workbook', () => {

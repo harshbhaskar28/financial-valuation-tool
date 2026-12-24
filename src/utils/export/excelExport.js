@@ -1,6 +1,9 @@
 import * as XLSX from 'xlsx';
 import { generateSensitivityGrid } from '../valuation/dcf';
-import { BRIDGE_INPUTS, DRIVER_ROWS, getComparables, getUpside, PROJECTION_ROWS, VALUATION_ROWS, valuationValue } from './exportData';
+import {
+  BRIDGE_INPUTS, COMPS_METRICS, COMPS_SUMMARY_ROWS, DRIVER_ROWS, getComparables, getUpside,
+  PROJECTION_ROWS, VALUATION_ROWS, valuationValue
+} from './exportData';
 
 const NUMBER = '#,##0.0;(#,##0.0)';
 const CURRENCY = '$#,##0.00;($#,##0.00)';
@@ -232,27 +235,57 @@ function buildSensitivity(results, data, company) {
 }
 
 function buildComps(company, comps) {
-  const { rows, revenue, ebitda } = getComparables(company, comps);
+  const { rows, summary, notes } = getComparables(company, comps);
   const lastRow = rows.length + 2;
+  const summaryFunctions = {
+    p25: (range) => `PERCENTILE(${range},0.25)`,
+    median: (range) => `MEDIAN(${range})`,
+    mean: (range) => `AVERAGE(${range})`,
+    p75: (range) => `PERCENTILE(${range},0.75)`
+  };
   return [
     ['COMPARABLE COMPANIES ($M)'],
-    ['Company', 'Ticker', 'Market Cap', 'Enterprise Value', 'Revenue', 'EBITDA', 'EV/Revenue', 'EV/EBITDA'],
+    ['Company', 'Ticker', 'Market Cap', 'Enterprise Value', 'Revenue', 'EBITDA',
+      ...COMPS_METRICS.map(([, label]) => label),
+      'EBIT', 'Net Income', 'FCF', 'Total Debt', 'Cash', 'Net Debt Override', 'Reported EV', 'EV Source'],
     ...rows.map((comp, index) => {
       const row = index + 3;
+      const { totalDebt, cash, netDebt, marketCap, enterpriseValue } = comp;
+      const hasBalance = Number.isFinite(totalDebt) && Number.isFinite(cash);
+      const netDebtOverride = Number.isFinite(netDebt) && (!hasBalance || netDebt !== totalDebt - cash) ? netDebt : null;
+      const reportedEv = !hasBalance && !Number.isFinite(netDebt) && !comp.evEstimated ? enterpriseValue : null;
+      const calculatedEv = `C${row}+IF(ISNUMBER(S${row}),S${row},IF(AND(ISNUMBER(Q${row}),ISNUMBER(R${row})),Q${row}-R${row},0))`;
+      const multiples = [['D', 'E'], ['D', 'F'], ['D', 'N'], ['C', 'O'], ['C', 'P']];
       return [
-        comp.name, comp.ticker, numeric(comp.marketCap),
-        index === 0 && company.enterpriseValue == null ? formula(`C${row}+500`, comp.enterpriseValue) : numeric(comp.enterpriseValue),
+        comp.name, comp.ticker, numeric(marketCap),
+        formula(`IF(ISNUMBER(T${row}),T${row},IF(ISNUMBER(C${row}),${calculatedEv},""))`, enterpriseValue),
         numeric(comp.revenue), numeric(comp.ebitda),
-        formula(`IFERROR(D${row}/E${row},"")`, comp.evRevenue, MULTIPLE),
-        formula(`IFERROR(D${row}/F${row},"")`, comp.evEbitda, MULTIPLE)
+        ...multiples.map(([num, den], metricIndex) => {
+          const value = comp[COMPS_METRICS[metricIndex][0]];
+          return formula(
+            `IF(AND(ISNUMBER(${num}${row}),ISNUMBER(${den}${row}),${num}${row}>=0,${den}${row}>0),${num}${row}/${den}${row},"")`,
+            value >= 0 ? value : null, MULTIPLE
+          );
+        }),
+        numeric(Number.isFinite(comp.revenueGrowth) ? comp.revenueGrowth / 100 : null, PERCENT),
+        formula(`IF(AND(ISNUMBER(F${row}),ISNUMBER(E${row}),E${row}>0),F${row}/E${row},"")`,
+          Number.isFinite(comp.ebitdaMargin) ? comp.ebitdaMargin / 100 : null, PERCENT),
+        ...[comp.ebit, comp.netIncome, comp.fcf, totalDebt, cash, netDebtOverride, reportedEv].map((value) => numeric(value)),
+        comp.evEstimated && Number.isFinite(enterpriseValue) ? 'Estimated' : undefined
       ];
     }),
-    ...(comps.length ? [['Median', 'MEDIAN', 'median'], ['Mean', 'AVERAGE', 'mean']].map(([label, fn, key]) => [
+    ...(comps.length ? COMPS_SUMMARY_ROWS.map(([key, label]) => [
       label, undefined, undefined, undefined, undefined, undefined,
-      formula(`IF(COUNT(G4:G${lastRow}),${fn}(G4:G${lastRow}),"")`, revenue[key], MULTIPLE),
-      formula(`IF(COUNT(H4:H${lastRow}),${fn}(H4:H${lastRow}),"")`, ebitda[key], MULTIPLE)
+      ...COMPS_METRICS.map(([metric], index) => {
+        const col = column(index + 6);
+        const range = `${col}4:${col}${lastRow}`;
+        const value = summary[metric][key];
+        const isPercent = metric === 'revenueGrowth' || metric === 'ebitdaMargin';
+        return formula(`IF(COUNT(${range}),${summaryFunctions[key](range)},"")`,
+          isPercent && Number.isFinite(value) ? value / 100 : value, isPercent ? PERCENT : MULTIPLE);
+      })
     ]) : []),
-    ...(company.enterpriseValue == null ? [[], ['Target EV is estimated as market cap plus $500M, as in Comps Analysis.']] : [])
+    ...(notes.length ? [[], ...notes.map((note) => [note])] : [])
   ];
 }
 
@@ -263,7 +296,9 @@ export function buildValuationWorkbook({ companyData, dcfResults, sensitivityDat
   appendSheet(workbook, 'Historical Financials', buildHistory(financials, dcfResults), [26, 15, 15, 15, 15, 15, 15, 15, 15, 15, 16, 17, 22, 34, 22]);
   appendSheet(workbook, 'DCF Model', buildDcf(financials, dcfResults), [34, 19, 22, ...Array(dcfResults?.assumptions.horizon ?? 5).fill(15)]);
   appendSheet(workbook, 'Sensitivity', buildSensitivity(dcfResults, sensitivityData, companyData), [32, 14, 14, 14, 14, 14]);
-  appendSheet(workbook, 'Comps', buildComps(companyData, comps), [36, 13, 16, 19, 16, 16, 15, 15]);
+  appendSheet(workbook, 'Comps', buildComps(companyData, comps), [
+    36, 13, 16, 19, 16, 16, 15, 15, 15, 15, 15, 15, 17, 15, 15, 15, 15, 15, 20, 16, 14
+  ]);
   return workbook;
 }
 

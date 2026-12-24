@@ -1,7 +1,10 @@
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
 import { generateSensitivityGrid } from '../valuation/dcf';
-import { DRIVER_ROWS, getComparables, getUpside, PROJECTION_ROWS, VALUATION_ROWS, valuationValue } from './exportData';
+import {
+  COMPS_METRICS, COMPS_SUMMARY_ROWS, DRIVER_ROWS, getComparables, getUpside,
+  PROJECTION_ROWS, VALUATION_ROWS, valuationValue
+} from './exportData';
 
 const NAVY = [18, 37, 61];
 const BLUE = [30, 71, 112];
@@ -81,14 +84,14 @@ export function buildValuationPdf({ companyData, dcfResults, sensitivityData, co
     y += 7;
   };
 
-  const table = (head, body, { textCols = 1, highlightRows = [] } = {}) => {
+  const table = (head, body, { textCols = 1, highlightRows = [], fontSize = 8.5 } = {}) => {
     autoTable(doc, {
       startY: y,
       margin: { top: MARGIN, left: MARGIN, right: MARGIN, bottom: 43 },
       head: [head],
       body,
       theme: 'striped',
-      styles: { fontSize: 8.5, cellPadding: 3, textColor: NAVY },
+      styles: { fontSize, cellPadding: 3, textColor: NAVY },
       headStyles: { fillColor: BLUE, textColor: 255 },
       alternateRowStyles: { fillColor: LIGHT },
       rowPageBreak: 'avoid',
@@ -165,19 +168,21 @@ export function buildValuationPdf({ companyData, dcfResults, sensitivityData, co
 
   if (comps.length > 0) {
     section('Comparable Companies ($M)');
-    const { rows, revenue, ebitda } = getComparables(companyData, comps);
-    table(['Company', 'Ticker', 'Mkt Cap', 'EV', 'Revenue', 'EBITDA', 'EV/Rev', 'EV/EBITDA'], [
+    const { rows, summary, notes } = getComparables(companyData, comps);
+    const formatMetric = (key, value) =>
+      key === 'revenueGrowth' || key === 'ebitdaMargin' ? percent(value) : multiple(value >= 0 ? value : null);
+    table(['Company', 'Ticker', 'Mkt Cap', 'EV', 'Revenue', 'EBITDA', ...COMPS_METRICS.map(([, label]) => label)], [
       ...rows.map((comp) => [
-        comp.name, comp.ticker, number(comp.marketCap), number(comp.enterpriseValue),
-        number(comp.revenue), number(comp.ebitda), multiple(comp.evRevenue), multiple(comp.evEbitda)
+        comp.name, comp.ticker, number(comp.marketCap),
+        number(comp.enterpriseValue) + (comp.evEstimated && Number.isFinite(comp.enterpriseValue) ? '*' : ''),
+        number(comp.revenue), number(comp.ebitda), ...COMPS_METRICS.map(([key]) => formatMetric(key, comp[key]))
       ]),
-      ['Median (Peers)', '', '', '', '', '', multiple(revenue.median), multiple(ebitda.median)],
-      ['Mean (Peers)', '', '', '', '', '', multiple(revenue.mean), multiple(ebitda.mean)]
-    ], { textCols: 2, highlightRows: [0, rows.length, rows.length + 1] });
-    if (companyData.enterpriseValue == null) {
-      y -= 12;
-      paragraph('Target EV is estimated as market cap plus $500M, as in Comps Analysis.');
-    }
+      ...COMPS_SUMMARY_ROWS.map(([key, label]) => [
+        `${label} (Peers)`, '', '', '', '', '', ...COMPS_METRICS.map(([metric]) => formatMetric(metric, summary[metric][key]))
+      ])
+    ], { textCols: 2, highlightRows: [0, rows.length + 1], fontSize: 7.5 });
+    y -= 12;
+    paragraph(['Statistics use peers only.', ...notes].join(' '));
   }
 
   const commentary = typeof aiInsight === 'string' ? aiInsight.trim() : '';

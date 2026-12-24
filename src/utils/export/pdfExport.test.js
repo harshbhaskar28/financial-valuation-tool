@@ -33,6 +33,12 @@ test('produces a US Letter PDF containing the demo badge, model, sensitivity, an
   expect(pdf).toContain('PEER Corp');
   expect(pdf).toContain('Median');
   expect(pdf).toContain('Mean');
+  expect(pdf).toContain('25th Percentile');
+  expect(pdf).toContain('75th Percentile');
+  expect(pdf).toContain('EV/EBIT');
+  expect(pdf).toContain('P/E');
+  expect(pdf).toContain('P/FCF');
+  expect(pdf).toContain('15,500');
   expect(pdf).toContain('Illustrative AI commentary.');
   expect(pdf).toContain('Not investment advice.');
   expect(pdf).toContain(`1 / ${doc.getNumberOfPages()}`);
@@ -81,12 +87,22 @@ test('labels fallback peers as demo even for a live target', () => {
 
 test('keeps the report usable without a DCF and with an unavailable peer multiple', () => {
   const pdf = buildValuationPdf({
-    ...params, dcfResults: null, comps: [{ ...buildDemoCompData('PEER'), ebitda: 0 }]
+    ...params, dcfResults: null, comps: [{ ...buildDemoCompData('PEER'), ebitda: 0, evEbitda: null }]
   }).output();
   expect(pdf).toContain('DCF valuation unavailable.');
   expect(pdf).toContain('PEER Corp');
   expect(pdf).toContain('N/A');
   expect(pdf).not.toContain('Infinity');
+});
+
+test('discloses estimated EV and shows peer-only percentiles from engine rows', () => {
+  const target = { name: 'Target Co', ticker: 'TGT', marketCap: 900, financials: [{ revenue: 200 }] };
+  const comps = [2, 6].map((evRevenue, index) => ({ name: `Peer ${index}`, evRevenue }));
+  const pdf = buildValuationPdf({ companyData: target, comps }).output();
+  expect(pdf).toContain('900*');
+  expect(pdf).toContain('Estimated EV uses market cap when net debt is unavailable.');
+  expect(pdf).toContain('3.00x');
+  expect(pdf).toContain('5.00x');
 });
 
 test('includes each partial-statement warning in the PDF', () => {

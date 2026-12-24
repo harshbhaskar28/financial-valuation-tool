@@ -1,3 +1,5 @@
+import { calculateCompsSummary, calculateTargetCompsRow, MULTIPLE_LABELS } from '../valuation/comps';
+
 export const BRIDGE_INPUTS = [
   ['Less: Total Debt ($M)', 'totalDebt'],
   ['Add: Cash & Equivalents ($M)', 'cashAndEquivalents'],
@@ -45,29 +47,41 @@ export const valuationValue = (results, key) => results.bridge[key] ?? results[k
 export const getUpside = (sharePrice, currentPrice) =>
   Number.isFinite(sharePrice) && currentPrice > 0 ? sharePrice / currentPrice - 1 : NaN;
 
+export const COMPS_METRICS = [
+  ...Object.entries(MULTIPLE_LABELS),
+  ['revenueGrowth', 'Rev Growth'],
+  ['ebitdaMargin', 'EBITDA Margin']
+];
+
+export const COMPS_SUMMARY_ROWS = [
+  ['p25', '25th Percentile'], ['median', 'Median'], ['mean', 'Mean'], ['p75', '75th Percentile']
+];
+
+export const COMPS_ESTIMATE_NOTE = 'Estimated EV uses market cap when net debt is unavailable.';
+export const COMPS_DEMO_NOTE = 'Peer statistics include illustrative demo values.';
+
+const readCash = (row) => row.cashAndCashEquivalents ?? row.cashAndEquivalents ?? row.cash;
+
 export function getComparables(companyData, comps) {
-  const latest = companyData.financials?.[companyData.financials.length - 1];
-  const target = {
-    name: `${companyData.name} (Target)`,
-    ticker: companyData.ticker,
-    marketCap: companyData.marketCap,
-    enterpriseValue: companyData.enterpriseValue ?? companyData.marketCap + 500,
-    revenue: latest?.revenue,
-    ebitda: latest?.ebitda
+  const financials = companyData.financials ?? [];
+  const latest = financials[financials.length - 1] ?? {};
+  const target = calculateTargetCompsRow(companyData);
+  const rows = [{
+    ...target,
+    name: `${target.name} (Target)`,
+    totalDebt: companyData.totalDebt ?? latest.totalDebt,
+    cash: readCash(companyData) ?? readCash(latest)
+  }, ...comps.map((peer) => ({
+    ...peer,
+    cash: readCash(peer),
+    name: peer.isDemo ? `${peer.name} (Demo)` : peer.name
+  }))];
+  return {
+    rows,
+    summary: calculateCompsSummary(comps),
+    notes: [
+      ...(rows.some((row) => row.evEstimated && Number.isFinite(row.enterpriseValue)) ? [COMPS_ESTIMATE_NOTE] : []),
+      ...(comps.some((row) => row.isDemo) ? [COMPS_DEMO_NOTE] : [])
+    ]
   };
-  const rows = [target, ...comps].map((comp) => ({
-    ...comp,
-    name: comp.isDemo ? `${comp.name} (Demo)` : comp.name,
-    evRevenue: comp.enterpriseValue / comp.revenue,
-    evEbitda: comp.enterpriseValue / comp.ebitda
-  }));
-  const stats = (key) => {
-    const values = rows.slice(1).map((row) => row[key]).filter(Number.isFinite).sort((a, b) => a - b);
-    const middle = Math.floor(values.length / 2);
-    return {
-      median: values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2,
-      mean: values.reduce((sum, value) => sum + value, 0) / values.length
-    };
-  };
-  return { rows, revenue: stats('evRevenue'), ebitda: stats('evEbitda') };
 }
