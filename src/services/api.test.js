@@ -5,23 +5,24 @@ import {
   fetchAIAssumptions,
   fetchCompanyFinancials,
   fetchComparableCompany,
-  fetchDetailedAIInsights
+  fetchDetailedAIInsights,
+  fetchSuggestedPeers
 } from './api';
 
 const originalFetch = global.fetch;
 const income = [
-  { date: '2024-12-31', revenue: 120000000, ebitda: 30000000, netIncome: 10000000 },
+  { date: '2024-12-31', revenue: 120000000, ebitda: 30000000, operatingIncome: 20000000, netIncome: 10000000 },
   { date: '2023-12-31', revenue: 100000000, ebitda: 22000000 }
 ];
 const balance = [
-  { totalCurrentAssets: 30000000, totalCurrentLiabilities: 20000000 },
+  { totalCurrentAssets: 30000000, totalCurrentLiabilities: 20000000, totalDebt: 140000000, cashAndCashEquivalents: 30000000 },
   { totalCurrentAssets: 25000000, totalCurrentLiabilities: 21000000 }
 ];
 const cashFlow = [
-  { capitalExpenditure: -4000000, freeCashFlow: 16000000 },
+  { capitalExpenditure: -4000000, freeCashFlow: 16000000, dividendsPaid: 3000000 },
   { capitalExpenditure: -2000000, freeCashFlow: 12000000 }
 ];
-const profile = [{ companyName: 'Test Company', industry: 'Retail', price: 25, mktCap: 1000000000 }];
+const profile = [{ companyName: 'Test Company', industry: 'Retail', price: 25, mktCap: 1000000000, fiftyTwoWeekHigh: 30, fiftyTwoWeekLow: 20 }];
 const mockResponse = (data) => ({ ok: true, json: async () => data });
 
 beforeEach(() => {
@@ -61,9 +62,18 @@ test('fetches all four live datasets and returns normalized financials oldest fi
       ticker: 'TEST',
       name: 'Test Company',
       sharesOutstanding: 40,
+      enterpriseValue: 1110,
+      netDebt: 110,
+      totalDebt: 140,
+      cashAndCashEquivalents: 30,
+      ebit: 20,
+      netIncome: 10,
+      dividendsPaid: 3,
+      fiftyTwoWeekHigh: 30,
+      fiftyTwoWeekLow: 20,
       financials: [
         expect.objectContaining({ year: 2023, revenue: 100, capex: 2, nwc: 4, fcf: 12 }),
-        expect.objectContaining({ year: 2024, revenue: 120, capex: 4, nwc: 10, fcf: 16 })
+        expect.objectContaining({ year: 2024, revenue: 120, capex: 4, nwc: 10, fcf: 16, ebit: 20, netIncome: 10, dividendsPaid: 3, totalDebt: 140, cashAndCashEquivalents: 30 })
       ]
     })
   });
@@ -129,6 +139,9 @@ test.each([
   expect(error).toBeNull();
   expect(data.financials.at(-1)).toMatchObject({ revenue: 120, ...expectedLatest });
   expect(warnings).toEqual([warning]);
+  expect(data).toMatchObject(failedEndpoint === 'profile'
+    ? { marketCap: 15000, currentPrice: 150, sharesOutstanding: 100 }
+    : { marketCap: 1000, currentPrice: 25, sharesOutstanding: 40 });
 });
 
 test('falls back to demo company data after a network error', async () => {
@@ -143,23 +156,41 @@ test('falls back to demo company data after a network error', async () => {
 });
 
 test('fetches and normalizes comparable company data', async () => {
-  global.fetch.mockResolvedValueOnce(mockResponse(income)).mockResolvedValueOnce(mockResponse(profile));
+  [income, balance, cashFlow, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
 
   const result = await fetchComparableCompany('test');
 
   expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
     `${API_BASE_URL}/api/income-statement/TEST`,
+    `${API_BASE_URL}/api/balance-sheet/TEST`,
+    `${API_BASE_URL}/api/cash-flow/TEST`,
     `${API_BASE_URL}/api/profile/TEST`
   ]);
   expect(result).toEqual({
     isDemo: false,
     error: null,
-    data: expect.objectContaining({ ticker: 'TEST', name: 'Test Company', marketCap: 1000, revenue: 120, ebitda: 30, evEbitda: 50 })
+    data: expect.objectContaining({
+      ticker: 'TEST', name: 'Test Company', marketCap: 1000, revenue: 120, ebitda: 30, ebit: 20, netIncome: 10, fcf: 16,
+      enterpriseValue: 1110, evEstimated: false, totalDebt: 140, cashAndCashEquivalents: 30, netDebt: 110, revenueGrowth: 20, ebitdaMargin: 25,
+      evRevenue: 9.25, evEbitda: 37, evEbit: 55.5, pe: 100, pFcf: 62.5
+    })
+  });
+});
+
+test('keeps a live comparable when optional statements fail or contain no matching fiscal period', async () => {
+  global.fetch.mockResolvedValueOnce(mockResponse([{ ...income[0], ebitda: -1, operatingIncome: 0, netIncome: -1 }]))
+    .mockResolvedValueOnce(mockResponse([{ ...balance[0], date: '2023-12-31' }]))
+    .mockRejectedValueOnce(new Error('Cash flow unavailable'))
+    .mockResolvedValueOnce(mockResponse(profile));
+
+  await expect(fetchComparableCompany('test')).resolves.toMatchObject({
+    isDemo: false, error: null,
+    data: { enterpriseValue: 1000, evEstimated: true, cashAndCashEquivalents: null, netDebt: null, evEbitda: null, evEbit: null, pe: null, pFcf: null, revenueGrowth: null }
   });
 });
 
 test('falls back to demo comparable data when the profile is empty', async () => {
-  global.fetch.mockResolvedValueOnce(mockResponse(income)).mockResolvedValueOnce(mockResponse([]));
+  [income, balance, cashFlow, []].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
 
   await expect(fetchComparableCompany('test')).resolves.toEqual({
     data: buildDemoCompData('TEST'),
@@ -176,6 +207,24 @@ test('falls back to demo comparable data for a non-successful HTTP response', as
     isDemo: true,
     error: 'Request failed (HTTP 503)'
   });
+});
+
+test('returns backend peer suggestions with source, names and cache metadata', async () => {
+  const result = { ticker: 'AAPL', source: 'curated', group: 'Technology', peers: [{ symbol: 'MSFT', name: 'Microsoft' }], cache: { hit: true } };
+  global.fetch.mockResolvedValueOnce(mockResponse(result));
+
+  await expect(fetchSuggestedPeers(' aapl ', 2)).resolves.toEqual(result);
+  expect(global.fetch).toHaveBeenCalledWith(`${API_BASE_URL}/api/peers/AAPL?limit=2`, undefined);
+});
+
+test('falls back to local peer suggestions for failures and empty responses', async () => {
+  global.fetch.mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValueOnce(mockResponse({ peers: [] }))
+    .mockResolvedValueOnce(mockResponse({ peers: [] }));
+
+  await expect(fetchSuggestedPeers('aapl', 1)).resolves.toMatchObject({ source: 'fallback', peers: [{ symbol: 'MSFT' }] });
+  await expect(fetchSuggestedPeers('GOOG', 2)).resolves.toMatchObject({ source: 'fallback', peers: [{ symbol: 'AAPL' }, { symbol: 'MSFT' }] });
+  await expect(fetchSuggestedPeers('UNKNOWN')).resolves.toEqual({ ticker: 'UNKNOWN', source: 'fallback', group: null, peers: [] });
 });
 
 test.each(['anthropic', undefined])('posts AI requests and returns generated assumptions and insights (provider: %s)', async (provider) => {

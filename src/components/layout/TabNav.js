@@ -1,11 +1,12 @@
 import React from 'react';
-import { Calculator, DollarSign, FileText, Search } from 'lucide-react';
+import { Calculator, ChartNoAxesCombined, DollarSign, FileText, Search } from 'lucide-react';
 
 const TABS = [
   { id: 'search', label: 'Company Search', icon: Search },
   { id: 'financials', label: 'Financials', icon: FileText, requiresCompany: true },
   { id: 'dcf', label: 'DCF Model', icon: Calculator, requiresCompany: true },
-  { id: 'comps', label: 'Comps Analysis', icon: DollarSign, requiresCompany: true }
+  { id: 'comps', label: 'Comps Analysis', icon: DollarSign, requiresCompany: true },
+  { id: 'valuation', label: 'Football Field', icon: ChartNoAxesCombined, requiresCompany: true }
 ];
 
 export default function TabNav({ activeTab, hasCompany, onTabChange }) {

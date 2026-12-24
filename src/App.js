@@ -6,6 +6,7 @@ import FinancialsTab from './components/financials/FinancialsTab';
 import Header from './components/layout/Header';
 import TabNav from './components/layout/TabNav';
 import CompanySearchTab from './components/search/CompanySearchTab';
+import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany, fetchDetailedAIInsights } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
 import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivity } from './utils/valuation/dcf';
@@ -32,6 +33,7 @@ export default function App() {
   const [dcfAssumptions, setDcfAssumptions] = useState(DEFAULT_DCF_ASSUMPTIONS);
   const [aiAssumptionsStatus, setAiAssumptionsStatus] = useState({ source: null, provider: null, error: null });
   const [comps, setComps] = useState([]);
+  const [historicalBands, setHistoricalBands] = useState({});
   const [aiInsight, setAiInsight] = useState('');
   const [aiError, setAiError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -50,14 +52,16 @@ export default function App() {
 
   const searchCompany = async (input) => {
     const symbol = input.trim().toUpperCase();
-    if (!symbol || loading || loadingAI) return;
+    if (!symbol || loading || loadingAI || loadingComparable) return;
 
     setTicker(symbol);
     setNotification(null);
     setLoading(true);
     try {
       const { data, isDemo, error, warnings } = await fetchCompanyFinancials(symbol);
+      if (data.ticker !== companyData?.ticker) setHistoricalBands({});
       setCompanyData(data);
+      setComps((previous) => previous.filter((comp) => comp.ticker !== data.ticker));
       setIsDemoData(isDemo);
       setDataWarnings(warnings);
       if (isDemo) setNotification({ type: 'warning', message: `Could not load live financials for ${symbol}. ${error}` });
@@ -90,21 +94,33 @@ export default function App() {
     }
   };
 
-  const addComparable = async () => {
-    const symbol = compTicker.trim().toUpperCase();
-    if (!symbol || loadingComparable) return;
-    if (comps.some((comp) => comp.ticker === symbol)) {
-      setNotification({ type: 'info', message: 'This company is already in your comparables list.' });
+  const addComparables = async (tickers) => {
+    if (loadingComparable || loading) return;
+    const requested = [...new Set(tickers.map((item) => item.trim().toUpperCase()).filter(Boolean))];
+    const symbols = requested.filter((symbol) => symbol !== companyData.ticker && !comps.some((comp) => comp.ticker === symbol));
+    if (!symbols.length) {
+      if (requested.length) setNotification({
+        type: 'info',
+        message: requested[0] === companyData.ticker
+          ? 'The target company cannot also be a comparable.'
+          : 'This company is already in your comparables list.'
+      });
       return;
     }
 
     setNotification(null);
     setLoadingComparable(true);
     try {
-      const { data, isDemo, error } = await fetchComparableCompany(symbol);
-      setComps((previous) => [...previous, data]);
-      setCompTicker('');
-      if (isDemo) setNotification({ type: 'warning', message: `Using demo data for comparable ${symbol}. ${error}` });
+      const results = await Promise.all(symbols.map(fetchComparableCompany));
+      setComps((previous) => [...previous, ...results.map(({ data, isDemo }) => ({ ...data, isDemo }))]);
+      const fallback = results.filter(({ isDemo }) => isDemo);
+      if (fallback.length) setNotification({
+        type: 'warning',
+        message: fallback.length === 1
+          ? `Using demo data for comparable ${fallback[0].data.ticker}. ${fallback[0].error}`
+          : `Using demo data for comparables ${fallback.map(({ data }) => data.ticker).join(', ')}.`
+      });
+      return true;
     } finally {
       setLoadingComparable(false);
     }
@@ -149,7 +165,7 @@ export default function App() {
               companyData={companyData}
               isDemoData={isDemoData}
               dataWarnings={dataWarnings}
-              loading={loading}
+              loading={loading || loadingComparable}
               loadingAI={loadingAI}
               recentTickers={recentTickers}
               aiAssumptionsStatus={aiAssumptionsStatus}
@@ -180,10 +196,21 @@ export default function App() {
               companyData={companyData}
               comps={comps}
               compTicker={compTicker}
-              loading={loadingComparable}
+              loading={loadingComparable || loading}
               onTickerChange={setCompTicker}
-              onAddComparable={addComparable}
+              onAddComparables={addComparables}
               onRemoveComparable={(symbol) => setComps((previous) => previous.filter((item) => item.ticker !== symbol))}
+            />
+          )}
+          {activeTab === 'valuation' && companyData && (
+            <ValuationSummaryTab
+              key={companyData.ticker}
+              companyData={companyData}
+              dcfResults={dcfResults}
+              dcfAssumptions={dcfAssumptions}
+              comps={comps}
+              historicalBands={historicalBands}
+              onHistoricalBandsChange={setHistoricalBands}
             />
           )}
         </main>
