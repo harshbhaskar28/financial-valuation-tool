@@ -65,7 +65,7 @@ function Answer({ reply }) {
   );
 }
 
-function Chat({ companyData, dcfAssumptions, dcfAvailable, comps = [], isDemoData, inline = false }) {
+function Chat({ companyData, dcfAssumptions, dcfAvailable, comps = [], isDemoData, inline = false, disabled = false }) {
   const [inlineOpen, setInlineOpen] = useState(true);
   const [floatingOpen, setFloatingOpen] = useState(false);
   const [draft, setDraft] = useState('');
@@ -79,6 +79,7 @@ function Chat({ companyData, dcfAssumptions, dcfAvailable, comps = [], isDemoDat
   const headingId = useId();
   const open = inline ? inlineOpen : floatingOpen;
   const setOpen = inline ? setInlineOpen : setFloatingOpen;
+  const canSend = !disabled && !pending;
   useEffect(() => {
     if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [messages, pending, open, inline]);
@@ -89,7 +90,7 @@ function Chat({ companyData, dcfAssumptions, dcfAvailable, comps = [], isDemoDat
 
   const send = async (text) => {
     const question = text.trim();
-    if (!question || pending) return;
+    if (!question || !canSend) return;
     const history = messages.filter((message) => !message.error)
       .slice(-4).map(({ role, content }) => ({ role, content }));
     const modelContext = {
@@ -142,8 +143,8 @@ function Chat({ companyData, dcfAssumptions, dcfAvailable, comps = [], isDemoDat
             {messages.length === 0 && (
               <div role="group" aria-label="Suggested questions" className="flex flex-wrap gap-2">
                 {starters.filter((_, index) => index !== 2 || (dcfAvailable && !isDemoData)).map((suggestion) => (
-                  <button type="button" key={suggestion} onClick={() => send(suggestion)}
-                    className="rounded-full border border-indigo-200 bg-white px-3 py-1.5 text-left text-sm font-medium text-indigo-800 hover:bg-indigo-50">
+                  <button type="button" key={suggestion} onClick={() => send(suggestion)} disabled={!canSend}
+                    className="rounded-full border border-indigo-200 bg-white px-3 py-1.5 text-left text-sm font-medium text-indigo-800 hover:bg-indigo-50 disabled:opacity-50">
                     {suggestion}
                   </button>
                 ))}
@@ -152,6 +153,7 @@ function Chat({ companyData, dcfAssumptions, dcfAvailable, comps = [], isDemoDat
             {messages.map(({ role, content, reply }, index) => role === 'user' ? (
               <p key={index} className="ml-auto w-fit max-w-full rounded-xl bg-indigo-100 px-3 py-2 text-sm text-indigo-950">{content}</p>
             ) : <Answer key={index} reply={reply} />)}
+            {disabled && <p role="status" className="text-sm text-slate-600">Preparing company data and model assumptions…</p>}
             {pending && <p role="status" className="text-sm text-slate-600">Checking available sources…</p>}
             {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
           </div>
@@ -162,7 +164,7 @@ function Chat({ companyData, dcfAssumptions, dcfAvailable, comps = [], isDemoDat
             <input aria-label="Company question" placeholder="Ask about the company…" maxLength={2000} value={draft}
               onChange={(event) => setDraft(event.target.value)}
               className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-indigo-600" />
-            <button type="submit" className={button} disabled={!draft.trim() || pending}>Ask</button>
+            <button type="submit" className={button} disabled={!draft.trim() || !canSend}>Ask</button>
           </form>
         </section>
       )}

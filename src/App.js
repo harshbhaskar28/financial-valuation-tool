@@ -272,6 +272,7 @@ export default function App() {
             comps={comps}
             isDemoData={isDemoData}
             inline={activeTab === 'search'}
+            disabled={loading}
           />
         </main>
       </div>

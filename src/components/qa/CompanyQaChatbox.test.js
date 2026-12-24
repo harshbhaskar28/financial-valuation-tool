@@ -83,6 +83,27 @@ test('shows insufficient evidence and fallback attribution, without a fabricated
   });
 });
 
+test('blocks suggestions and typed questions until the current model assumptions are ready', async () => {
+  askAIAnalyst.mockResolvedValueOnce(grounded);
+  const props = { inline: true, companyData, dcfAvailable: true };
+  const { rerender } = render(<CompanyQaChatbox {...props} dcfAssumptions={{ wacc: 10 }} disabled />);
+  const starter = screen.getByRole('button', { name: 'What is the DCF model-implied value?' });
+  const input = screen.getByRole('textbox', { name: 'Company question' });
+  expect(starter).toBeDisabled();
+  userEvent.click(starter);
+  userEvent.type(input, 'What is the WACC?{enter}');
+  expect(screen.getByRole('button', { name: 'Ask', exact: true })).toBeDisabled();
+  expect(askAIAnalyst).not.toHaveBeenCalled();
+
+  rerender(<CompanyQaChatbox {...props} dcfAssumptions={{ wacc: 13 }} />);
+  expect(starter).toBeEnabled();
+  userEvent.click(screen.getByRole('button', { name: 'Ask', exact: true }));
+  await screen.findByText('Grounded · 1 source');
+  expect(askAIAnalyst).toHaveBeenCalledWith(companyData, 'What is the WACC?', expect.objectContaining({
+    modelContext: expect.objectContaining({ dcfAssumptions: { wacc: 13 } })
+  }));
+});
+
 test('keeps the conversation across tabs, resets it for a different ticker and shows request failures', async () => {
   askAIAnalyst.mockResolvedValueOnce(grounded).mockResolvedValueOnce({ error: 'Q&A is temporarily unavailable.' });
   const { rerender } = render(<CompanyQaChatbox inline companyData={companyData} />);
