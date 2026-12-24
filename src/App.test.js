@@ -79,13 +79,21 @@ test('downloads Excel and PDF with the current model and reports download errors
   userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
   await screen.findByRole('button', { name: 'Export Excel' });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeEnabled());
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Forecast Horizon' }), { target: { value: '10' } });
+  userEvent.click(screen.getByRole('checkbox', { name: 'Mid-Year Convention' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Total Debt' }), { target: { value: '500' } });
   userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
   userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
   const expected = expect.objectContaining({
     companyData: expect.objectContaining({ ticker: 'AAPL' }),
-    dcfAssumptions: expect.objectContaining(validAssumptions),
-    dcfResults: expect.objectContaining({ pvForecast: expect.any(Number) }),
-    sensitivityData: expect.any(Array),
+    dcfAssumptions: expect.objectContaining({ wacc: 10, horizon: 10, midYearConvention: true, totalDebt: 500 }),
+    dcfResults: expect.objectContaining({
+      pvForecast: expect.any(Number),
+      assumptions: expect.objectContaining({ horizon: 10, midYearConvention: true }),
+      bridge: expect.objectContaining({ totalDebt: 500, equityValueExitMultiple: expect.any(Number) })
+    }),
+    sensitivityData: expect.objectContaining({ rowValues: [8, 9, 10, 11, 12], matrix: expect.any(Array) }),
     comps: [],
     aiInsight: expect.any(String),
     isDemoData: true

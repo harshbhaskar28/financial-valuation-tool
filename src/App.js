@@ -9,7 +9,7 @@ import CompanySearchTab from './components/search/CompanySearchTab';
 import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany, fetchDetailedAIInsights } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
-import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivity } from './utils/valuation/dcf';
+import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from './utils/valuation/dcf';
 
 const RECENT_TICKERS_KEY = 'valuation.recentTickers';
 const RECENT_TICKERS_LIMIT = 5;
@@ -129,9 +129,11 @@ export default function App() {
     }
   };
 
-  const dcfResults = calculateDCF(companyData, dcfAssumptions);
-  const sensitivityData = generateSensitivity(dcfResults, dcfAssumptions);
-  const exportParams = { companyData, dcfAssumptions, dcfResults, sensitivityData, comps, aiInsight, isDemoData, dataWarnings };
+  const getExportParams = () => ({
+    companyData, dcfAssumptions, dcfResults: calculateDCF(companyData, dcfAssumptions),
+    sensitivityData: generateSensitivityGrid(companyData, dcfAssumptions),
+    comps, aiInsight, isDemoData, dataWarnings
+  });
 
   const handleExport = async (format, download) => {
     try {
@@ -146,14 +148,14 @@ export default function App() {
       <div className="max-w-7xl mx-auto">
         <Header
           companyData={companyData}
-          onExportCsv={() => handleExport('CSV', () => exportValuationCsv(companyData, dcfResults))}
+          onExportCsv={() => handleExport('CSV', () => exportValuationCsv(companyData, calculateDCF(companyData, dcfAssumptions)))}
           onExportExcel={() => handleExport('Excel', async () => {
             const { exportValuationExcel } = await import('./utils/export/excelExport');
-            exportValuationExcel(exportParams);
+            exportValuationExcel(getExportParams());
           })}
           onExportPdf={() => handleExport('PDF', async () => {
             const { exportValuationPdf } = await import('./utils/export/pdfExport');
-            exportValuationPdf(exportParams);
+            exportValuationPdf(getExportParams());
           })}
         />
         <TabNav activeTab={activeTab} hasCompany={Boolean(companyData)} onTabChange={setActiveTab} />

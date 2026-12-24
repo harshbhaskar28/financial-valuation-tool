@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { autoTable } from 'jspdf-autotable';
-import { generateSensitivity } from '../valuation/dcf';
-import { getComparables, getUpside, GROWTH_RANGE, PROJECTION_ROWS, TAX_RATE, VALUATION_ROWS, WACC_RANGE } from './exportData';
+import { generateSensitivityGrid } from '../valuation/dcf';
+import { DRIVER_ROWS, getComparables, getUpside, PROJECTION_ROWS, VALUATION_ROWS, valuationValue } from './exportData';
 
 const NAVY = [18, 37, 61];
 const BLUE = [30, 71, 112];
@@ -64,7 +64,7 @@ function addFooters(doc, company, isDemoData) {
   }
 }
 
-export function buildValuationPdf({ companyData, dcfAssumptions, dcfResults, sensitivityData, comps = [], aiInsight = '', isDemoData = false, dataWarnings = [] }) {
+export function buildValuationPdf({ companyData, dcfResults, sensitivityData, comps = [], aiInsight = '', isDemoData = false, dataWarnings = [] }) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
   doc.setProperties({ title: `${companyData.ticker} | Valuation Tear Sheet` });
   const height = doc.internal.pageSize.getHeight();
@@ -123,39 +123,42 @@ export function buildValuationPdf({ companyData, dcfAssumptions, dcfResults, sen
 
   section('Executive Valuation Summary');
   if (dcfResults) {
+    const { assumptions, fullProjections } = dcfResults;
+    const bridgeRows = VALUATION_ROWS.slice(3);
     table(['Valuation Metric', 'Exit Multiple', 'Perpetuity Growth'], [
-      ...VALUATION_ROWS.slice(3).map(([label, exitKey, growthKey], index) => {
-        const format = index === 0 ? number : price;
-        return [label, format(dcfResults[exitKey]), format(dcfResults[growthKey])];
+      ...bridgeRows.map(([label, exitKey, growthKey], index) => {
+        const format = index === bridgeRows.length - 1 ? price : number;
+        return [label, format(valuationValue(dcfResults, exitKey)), format(valuationValue(dcfResults, growthKey))];
       }),
       ['Implied Upside / (Downside)',
         percent(getUpside(dcfResults.npvPerShareExitMultiple, companyData.currentPrice) * 100),
         percent(getUpside(dcfResults.npvPerSharePerpetuity, companyData.currentPrice) * 100)]
-    ], { highlightRows: [1] });
-    y -= 12;
-    paragraph('Implied price divides enterprise value by model shares; no net debt adjustment.');
+    ], { highlightRows: [bridgeRows.length - 2, bridgeRows.length - 1] });
 
     section('DCF Assumptions');
-    table(['WACC', 'Terminal Growth', 'Exit Multiple', 'Tax Rate', 'Model Shares (M)'], [[
-      percent(dcfAssumptions.wacc), percent(dcfAssumptions.terminalGrowth),
-      multiple(dcfAssumptions.exitMultiple), percent(TAX_RATE * 100), number(dcfAssumptions.sharesOutstanding)
+    table(['WACC', 'Terminal Growth', 'Exit Multiple', 'Horizon', 'Discounting', 'Model Shares (M)'], [[
+      percent(assumptions.wacc), percent(assumptions.terminalGrowth), multiple(assumptions.exitMultiple),
+      `${assumptions.horizon} years`, assumptions.midYearConvention ? 'Mid-Year' : 'Year-End', number(assumptions.sharesOutstanding)
     ]], { textCols: 0 });
 
-    section('Five-Year Projected Financials ($M)');
-    const projections = dcfResults.fullProjections;
-    table(['Metric', ...projections.map(({ year }) => String(year))], [
-      ['Revenue Growth', ...dcfAssumptions.revenueGrowth.map(percent)],
-      ...PROJECTION_ROWS.map(([label, key]) => [label, ...projections.map((projection) => number(projection[key]))]),
-      ['PV of FCF', ...dcfResults.projections.map(({ pv }) => number(pv))]
-    ], { highlightRows: [12, 13] });
+    for (let start = 0; start < fullProjections.length; start += 5) {
+      const projections = fullProjections.slice(start, start + 5);
+      const years = projections.map(({ year }) => String(year));
+      section(`Projected Financials ($M) | ${years[0]}–${years[years.length - 1]}`);
+      table(['Metric', ...years], [
+        ...DRIVER_ROWS.map(([label, key]) => [label, ...assumptions[key].slice(start, start + 5).map(percent)]),
+        ...PROJECTION_ROWS.map(([label, key]) => [label, ...projections.map((projection) => number(projection[key]))]),
+        ['PV of FCF', ...projections.map(({ pv }) => number(pv))]
+      ], { highlightRows: [DRIVER_ROWS.length + PROJECTION_ROWS.length - 1, DRIVER_ROWS.length + PROJECTION_ROWS.length] });
+    }
 
     section('Sensitivity | Implied Price Per Share');
-    const sensitivity = sensitivityData ?? generateSensitivity(dcfResults, dcfAssumptions);
-    table(['WACC / Growth', ...GROWTH_RANGE.map(percent)], WACC_RANGE.map((wacc, index) => [
-      percent(wacc), ...GROWTH_RANGE.map((_, col) => price(sensitivity[index]?.[col]))
+    const { rowValues, colValues, matrix } = sensitivityData ?? generateSensitivityGrid(companyData, assumptions);
+    table(['WACC / Growth', ...colValues.map(percent)], rowValues.map((wacc, index) => [
+      percent(wacc), ...matrix[index].map(price)
     ]));
     y -= 12;
-    paragraph('Perpetuity growth method; forecast PV and terminal-year FCF are held at the base DCF assumptions.');
+    paragraph('Each perpetuity scenario re-discounts forecast cash flows and recalculates terminal FCF at its own growth rate. N/A indicates an unavailable valuation.');
   } else {
     paragraph('DCF valuation unavailable.');
   }

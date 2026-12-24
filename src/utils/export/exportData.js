@@ -1,12 +1,17 @@
-export const WACC_RANGE = [8, 9, 10, 11, 12];
-export const GROWTH_RANGE = [1.5, 2, 2.5, 3, 3.5];
-export const TAX_RATE = 0.25;
+export const BRIDGE_INPUTS = [
+  ['Less: Total Debt ($M)', 'totalDebt'],
+  ['Add: Cash & Equivalents ($M)', 'cashAndEquivalents'],
+  ['Less: Preferred Stock ($M)', 'preferredStock'],
+  ['Less: Minority Interest ($M)', 'minorityInterest']
+];
 
 export const VALUATION_ROWS = [
   ['PV of Forecast FCFs ($M)', 'pvForecast', 'pvForecast'],
   ['Terminal Value ($M)', 'tvExitMultiple', 'tvPerpetuity'],
   ['PV of Terminal Value ($M)', 'pvTVExitMultiple', 'pvTVPerpetuity'],
   ['Enterprise Value ($M)', 'evExitMultiple', 'evPerpetuity'],
+  ...BRIDGE_INPUTS.map(([label, key]) => [label, key, key]),
+  ['Equity Value ($M)', 'equityValueExitMultiple', 'equityValuePerpetuity'],
   ['Implied Share Price', 'npvPerShareExitMultiple', 'npvPerSharePerpetuity']
 ];
 
@@ -21,11 +26,24 @@ export const PROJECTION_ROWS = [
   ['Tax', 'tax'],
   ['NOPAT', 'nopat'],
   ['CapEx', 'capex'],
+  ['Operating NWC', 'nwcBalance'],
   ['NWC Change', 'nwcChange'],
   ['FCF', 'fcf']
 ];
 
-export const getUpside = (sharePrice, currentPrice) => currentPrice > 0 ? sharePrice / currentPrice - 1 : NaN;
+export const DRIVER_ROWS = [
+  ['Revenue Growth', 'revenueGrowth'],
+  ['EBITDA Margin', 'ebitdaMargin'],
+  ['Tax Rate', 'taxRate'],
+  ['CapEx / Revenue', 'capexRate'],
+  ['D&A / Revenue', 'daRate'],
+  ['Operating NWC / Revenue', 'nwcRate']
+];
+
+export const valuationValue = (results, key) => results.bridge[key] ?? results[key];
+
+export const getUpside = (sharePrice, currentPrice) =>
+  Number.isFinite(sharePrice) && currentPrice > 0 ? sharePrice / currentPrice - 1 : NaN;
 
 export function getComparables(companyData, comps) {
   const latest = companyData.financials?.[companyData.financials.length - 1];

@@ -1,13 +1,13 @@
 /** @jest-environment node */
 
 import { buildDemoCompanyData, buildDemoCompData } from '../../services/api';
-import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivity } from '../valuation/dcf';
+import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from '../valuation/dcf';
 import { buildValuationPdf } from './pdfExport';
 
 const companyData = buildDemoCompanyData('ACME');
 const dcfAssumptions = DEFAULT_DCF_ASSUMPTIONS;
 const dcfResults = calculateDCF(companyData, dcfAssumptions);
-const sensitivityData = generateSensitivity(dcfResults, dcfAssumptions);
+const sensitivityData = generateSensitivityGrid(companyData, dcfAssumptions);
 const params = { companyData, dcfAssumptions, dcfResults, sensitivityData };
 
 test('produces a US Letter PDF containing the demo badge, model, sensitivity, and peer benchmarks', () => {
@@ -26,10 +26,10 @@ test('produces a US Letter PDF containing the demo badge, model, sensitivity, an
   expect(pdf).toContain('DEMO DATA');
   expect(pdf).toContain('Executive Valuation Summary');
   expect(pdf).toContain('DCF Assumptions');
-  expect(pdf).toContain('Five-Year Projected Financials');
+  expect(pdf).toContain('Projected Financials');
   expect(pdf).toContain('Sensitivity | Implied Price Per Share');
   expect(pdf).toContain(`$${dcfResults.npvPerShareExitMultiple.toFixed(2)}`);
-  expect(pdf).toContain(`$${sensitivityData[0][0].toFixed(2)}`);
+  expect(pdf).toContain(`$${sensitivityData.matrix[0][0].toFixed(2)}`);
   expect(pdf).toContain('PEER Corp');
   expect(pdf).toContain('Median');
   expect(pdf).toContain('Mean');
@@ -44,6 +44,24 @@ test('omits optional demo, comps, and commentary sections by default', () => {
   expect(pdf).not.toContain('DEMO DATA');
   expect(pdf).not.toContain('Comparable Companies');
   expect(pdf).not.toContain('AI-Generated Commentary');
+});
+
+test('prints the institutional equity bridge, 10-year model, and unavailable sensitivity cells', () => {
+  const results = calculateDCF(companyData, {
+    ...dcfAssumptions, horizon: 10, midYearConvention: true, wacc: 3, terminalGrowth: 3,
+    totalDebt: 490, cashAndEquivalents: 150, preferredStock: 35, minorityInterest: 12
+  });
+  const pdf = buildValuationPdf({ ...params, dcfResults: results, sensitivityData: undefined }).output();
+  expect(pdf).toContain('Less: Total Debt');
+  expect(pdf).toContain('Add: Cash & Equivalents');
+  expect(pdf).toContain('Less: Preferred Stock');
+  expect(pdf).toContain('Less: Minority Interest');
+  expect(pdf).toContain('Equity Value');
+  expect(pdf).toContain('10 years');
+  expect(pdf).toContain('Mid-Year');
+  expect(pdf).toContain('2034');
+  expect(pdf).toContain(`$${results.npvPerShareExitMultiple.toFixed(2)}`);
+  expect(pdf).toContain('(N/A) Tj');
 });
 
 test('still exports when an AI insights request returned null', () => {

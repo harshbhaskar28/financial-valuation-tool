@@ -1,20 +1,28 @@
 import * as XLSX from 'xlsx';
-import { generateSensitivity } from '../valuation/dcf';
-import { getComparables, getUpside, GROWTH_RANGE, PROJECTION_ROWS, TAX_RATE, VALUATION_ROWS, WACC_RANGE } from './exportData';
+import { generateSensitivityGrid } from '../valuation/dcf';
+import { BRIDGE_INPUTS, DRIVER_ROWS, getComparables, getUpside, PROJECTION_ROWS, VALUATION_ROWS, valuationValue } from './exportData';
 
 const NUMBER = '#,##0.0;(#,##0.0)';
 const CURRENCY = '$#,##0.00;($#,##0.00)';
 const PERCENT = '0.0%;(0.0%)';
 const MULTIPLE = '0.00"x"';
-const BRIDGE_START = 39;
 const EXCEL_NA = 0x2a;
+const DRIVER_START = 17;
+const REVENUE_ROW = 26;
+const NWC_ROW = 36;
+const FCF_ROW = 38;
+const DISCOUNT_ROW = 39;
+const PV_ROW = 40;
+const BRIDGE_START = 43;
+const PRICE_ROW = BRIDGE_START + VALUATION_ROWS.length - 1;
 
 const numeric = (value, z = NUMBER) => Number.isFinite(value) ? { t: 'n', v: value, z } : undefined;
 const formula = (f, value, z = NUMBER) => Number.isFinite(value) ? { t: 'n', f, v: value, z } : { t: 's', f, v: '', z };
-const exitMultipleFormula = (f, value, z, exitMultiple) => Number.isFinite(exitMultiple)
+const modelFormula = (f, value, z = NUMBER) => Number.isFinite(value)
   ? formula(f, value, z)
   : { t: 'e', f, v: EXCEL_NA, z };
 const column = (index) => XLSX.utils.encode_col(index);
+const dcfRef = (address) => `'DCF Model'!${address}`;
 
 function appendSheet(workbook, name, rows, widths) {
   const sheet = XLSX.utils.aoa_to_sheet(rows);
@@ -22,7 +30,7 @@ function appendSheet(workbook, name, rows, widths) {
   XLSX.utils.book_append_sheet(workbook, sheet, name);
 }
 
-function buildSummary(company, assumptions, results, isDemoData, dataWarnings) {
+function buildSummary(company, results, isDemoData, dataWarnings) {
   return [
     ['VALUATION SUMMARY'],
     ['Company', company.name],
@@ -36,25 +44,19 @@ function buildSummary(company, assumptions, results, isDemoData, dataWarnings) {
     ...(results ? [
       ...VALUATION_ROWS.map(([label, exitKey, growthKey], index) => {
         const row = BRIDGE_START + index;
-        const format = index === VALUATION_ROWS.length - 1 ? CURRENCY : NUMBER;
+        const format = row === PRICE_ROW ? CURRENCY : NUMBER;
         return [
           label,
-          index === 0
-            ? formula(`'DCF Model'!B${row}`, results[exitKey], format)
-            : exitMultipleFormula(`'DCF Model'!B${row}`, results[exitKey], format, assumptions.exitMultiple),
-          formula(`'DCF Model'!C${row}`, results[growthKey], format)
+          modelFormula(dcfRef(`B${row}`), valuationValue(results, exitKey), format),
+          modelFormula(dcfRef(`C${row}`), valuationValue(results, growthKey), format)
         ];
       }),
       [
         'Implied Upside / (Downside)',
         ...['B', 'C'].map((col, index) => {
-          const implied = `'DCF Model'!${col}${BRIDGE_START + 4}`;
-          const key = VALUATION_ROWS[4][index + 1];
-          const upside = `IF(AND(ISNUMBER(${implied}),$B$4>0),${implied}/$B$4-1,"")`;
-          const value = getUpside(results[key], company.currentPrice);
-          return index === 0
-            ? exitMultipleFormula(`IF(ISNA(${implied}),NA(),${upside})`, value, PERCENT, assumptions.exitMultiple)
-            : formula(upside, value, PERCENT);
+          const implied = dcfRef(`${col}${PRICE_ROW}`);
+          const key = VALUATION_ROWS[VALUATION_ROWS.length - 1][index + 1];
+          return modelFormula(`IF($B$4>0,${implied}/$B$4-1,NA())`, getUpside(results[key], company.currentPrice), PERCENT);
         })
       ]
     ] : [['DCF valuation unavailable']]),
@@ -62,10 +64,11 @@ function buildSummary(company, assumptions, results, isDemoData, dataWarnings) {
   ];
 }
 
-function buildHistory(financials) {
+function buildHistory(financials, results) {
+  const first = results?.fullProjections[0];
   return [
     ['HISTORICAL FINANCIALS ($M)'],
-    ['Fiscal Year', 'Revenue', 'COGS', 'Gross Profit', 'OpEx', 'EBITDA', 'D&A', 'CapEx', 'NWC', 'FCF', 'Gross Margin', 'EBITDA Margin', 'YoY Revenue Growth', 'Reported Gross Profit Adjustment'],
+    ['Fiscal Year', 'Revenue', 'COGS', 'Gross Profit', 'OpEx', 'EBITDA', 'D&A', 'CapEx', 'NWC', 'FCF', 'Gross Margin', 'EBITDA Margin', 'YoY Revenue Growth', 'Reported Gross Profit Adjustment', 'Operating NWC ($M)'],
     ...financials.map((financial, index) => {
       const row = index + 3;
       const grossProfit = financial.revenue - financial.cogs;
@@ -76,7 +79,8 @@ function buildHistory(financials) {
         formula(`IFERROR(D${row}/B${row},"")`, grossProfit / financial.revenue, PERCENT),
         formula(`IFERROR(F${row}/B${row},"")`, financial.ebitda / financial.revenue, PERCENT),
         index > 0 ? formula(`IFERROR(B${row}/B${row - 1}-1,"")`, financial.revenue / financials[index - 1].revenue - 1, PERCENT) : undefined,
-        numeric(financial.grossProfit - grossProfit)
+        numeric(financial.grossProfit - grossProfit),
+        index === financials.length - 1 && first ? numeric(first.nwcBalance - first.nwcChange) : undefined
       ];
     }),
     [],
@@ -84,39 +88,50 @@ function buildHistory(financials) {
   ];
 }
 
-function buildDcf(financials, assumptions, results) {
+function buildDcf(financials, results) {
   if (!results || !financials.length) return [['DCF MODEL'], ['DCF valuation unavailable']];
 
-  const latest = financials[financials.length - 1];
+  const { assumptions, fullProjections, terminalProjection } = results;
+  const { horizon } = assumptions;
   const history = (col) => `'Historical Financials'!${col}${financials.length + 2}`;
-  const historicalRate = (numerator, value) => formula(`IFERROR(${numerator}/${history('B')},"")`, value / latest.revenue, PERCENT);
-  const projections = [...results.fullProjections, results.terminalProjection];
-  const projectionFormulas = (index) => {
+  const last = column(horizon);
+  const terminal = column(horizon + 1);
+  const projections = [...fullProjections, terminalProjection];
+  const projectionFormulas = projections.map((_, index) => {
     const col = column(index + 1);
-    const previousRevenue = index === 0 ? history('B') : `${column(index)}23`;
-    const growth = index < 5 ? `$${col}$19` : '$B$4';
+    const previous = column(index);
+    const previousRevenue = index === 0 ? history('B') : `${previous}${REVENUE_ROW}`;
+    const previousNwc = index === 0 ? '$B$10' : `${previous}${NWC_ROW}`;
+    const revenue = `${col}${REVENUE_ROW}`;
+    const growth = index < horizon ? `${col}${DRIVER_START}` : '$B$4';
+    const drivers = index < horizon ? col : last;
     return [
-      `${previousRevenue}*(1+${growth})`,
-      `${col}23*(1-$B$8)`,
-      `${col}23-${col}24`,
-      `${col}23*$B$9`,
-      `${col}23*$B$10`,
-      `${col}23*$B$11`,
-      `${col}27-${col}28`,
-      `${col}29*$B$6`,
-      `${col}29-${col}30`,
-      `${col}23*$B$12`,
-      `${col}23*$B$13*${growth}`,
-      `${col}31+${col}28-${col}32-${col}33`
+      `IF(ISNUMBER(${growth}),${previousRevenue}*(1+${growth}),NA())`,
+      `${revenue}-${col}28`,
+      `${revenue}*$B$8`,
+      `${col}28-${col}30`,
+      `${revenue}*${drivers}18`,
+      `${revenue}*${drivers}21`,
+      `${col}30-${col}31`,
+      `${col}32*${drivers}19`,
+      `${col}32-${col}33`,
+      `${revenue}*${drivers}20`,
+      `${revenue}*${drivers}22`,
+      `${col}${NWC_ROW}-${previousNwc}`,
+      `${col}34+${col}31-${col}35-${col}37`
     ];
-  };
-  const projectionColumns = projections.map((_, index) => projectionFormulas(index));
-  const discountFactor = (index) => (1 + assumptions.wacc / 100) ** -(index + 1);
-  const bridgeFormulas = (col, terminalValue) => [
-    'SUM(B36:F36)', terminalValue, `${col}40*$F$35`, `${col}39+${col}41`, `${col}42/$B$7`
+  });
+  const bridgeFormulas = (col, terminalValue, discountPeriod) => [
+    `IF(COUNT(B${PV_ROW}:${last}${PV_ROW})=$B$6,SUM(B${PV_ROW}:${last}${PV_ROW}),NA())`,
+    terminalValue,
+    `IF(AND(ISNUMBER($B$3),$B$3>-1),${col}44/(1+$B$3)^(${discountPeriod}),NA())`,
+    `${col}43+${col}45`,
+    '$B$11', '$B$12', '$B$13', '$B$14',
+    `${col}46-${col}47+${col}48-${col}49-${col}50`,
+    `IF($B$7>0,${col}51/$B$7,NA())`
   ];
-  const exitFormulas = bridgeFormulas('B', 'G27*$B$5');
-  const growthFormulas = bridgeFormulas('C', 'G34/($B$3-$B$4)');
+  const exit = bridgeFormulas('B', `IF(ISNUMBER($B$5),${terminal}30*$B$5,NA())`, '$B$6');
+  const growth = bridgeFormulas('C', `IF(AND(ISNUMBER($B$3),ISNUMBER($B$4),$B$3>-1,$B$3>$B$4),${terminal}${FCF_ROW}/($B$3-$B$4),NA())`, '$B$6-IF($B$9,0.5,0)');
 
   return [
     ['DCF MODEL'],
@@ -124,65 +139,80 @@ function buildDcf(financials, assumptions, results) {
     ['WACC', numeric(assumptions.wacc / 100, PERCENT)],
     ['Terminal Growth', numeric(assumptions.terminalGrowth / 100, PERCENT)],
     ['Exit Multiple', numeric(assumptions.exitMultiple, MULTIPLE)],
-    ['Tax Rate', numeric(TAX_RATE, PERCENT)],
+    ['Forecast Years', horizon],
     ['Shares Outstanding (M)', numeric(assumptions.sharesOutstanding)],
-    ['Base Gross Margin', historicalRate(`(${history('D')}+${history('N')})`, latest.grossProfit)],
-    ['Base OpEx / Revenue', historicalRate(history('E'), latest.opex)],
-    ['Base EBITDA Margin', historicalRate(history('F'), latest.ebitda)],
-    ['Base D&A / Revenue', historicalRate(history('G'), latest.depAmort)],
-    ['Base CapEx / Revenue', historicalRate(history('H'), latest.capex)],
-    ['Base NWC / Revenue', historicalRate(history('I'), latest.nwc)],
+    ['Base Gross Margin', formula(`IFERROR((${history('D')}+${history('N')})/${history('B')},0)`, results.grossMargin, PERCENT)],
+    ['Mid-Year Convention', Boolean(assumptions.midYearConvention)],
+    ['Base Operating NWC ($M)', formula(history('O'), fullProjections[0].nwcBalance - fullProjections[0].nwcChange)],
+    ...BRIDGE_INPUTS.map(([label, key]) => [label, numeric(results.bridge[key])]),
     [],
-    ['Model Basis', 'Implied price divides enterprise value by model shares; no net debt adjustment.'],
-    ['Terminal Value Basis', 'Both methods use terminal-year metrics and discount terminal value to year five.'],
-    [],
-    ['Revenue Growth Inputs', ...assumptions.revenueGrowth.map((_, index) => `Year ${index + 1}`)],
-    ['Revenue Growth', ...assumptions.revenueGrowth.map((growth) => numeric(growth / 100, PERCENT))],
+    ['Forecast Drivers', ...fullProjections.map(({ year }) => year)],
+    ...DRIVER_ROWS.map(([label, key]) => [label, ...assumptions[key].map((value) => numeric(value / 100, PERCENT))]),
     [],
     ['PROJECTED FINANCIALS ($M)'],
-    ['Metric', ...results.fullProjections.map(({ year }) => year), 'Terminal Year'],
+    ['Metric', ...fullProjections.map(({ year }) => year), 'Terminal Year'],
     ...PROJECTION_ROWS.map(([label, key], row) => [
-      label, ...projections.map((p, col) => formula(`IFERROR(${projectionColumns[col][row]},"")`, p[key]))
+      label, ...projections.map((p, index) => modelFormula(projectionFormulas[index][row], p?.[key]))
     ]),
-    ['Discount Factor', ...projections.map((_, index) => formula(`IFERROR(1/(1+$B$3)^${index + 1},"")`, discountFactor(index), '0.000'))],
-    ['PV of FCF', ...projections.map((p, index) => {
+    ['Discount Factor', ...fullProjections.map(({ discountFactor }, index) => modelFormula(
+      `IF(AND(ISNUMBER($B$3),$B$3>-1),1/(1+$B$3)^(${index + 1}-IF($B$9,0.5,0)),NA())`,
+      discountFactor, '0.000'
+    ))],
+    ['PV of FCF', ...fullProjections.map(({ pv }, index) => {
       const col = column(index + 1);
-      return formula(`IFERROR(${col}34*${col}35,"")`, results.projections[index]?.pv ?? p.fcf * discountFactor(index));
+      return modelFormula(`${col}${FCF_ROW}*${col}${DISCOUNT_ROW}`, pv);
     })],
     [],
     ['VALUATION BRIDGE', 'Exit Multiple', 'Perpetuity Growth'],
     ...VALUATION_ROWS.map(([label, exitKey, growthKey], index) => {
-      const format = index === VALUATION_ROWS.length - 1 ? CURRENCY : NUMBER;
+      const format = BRIDGE_START + index === PRICE_ROW ? CURRENCY : NUMBER;
       return [
         label,
-        index === 0
-          ? formula(exitFormulas[index], results[exitKey], format)
-          : exitMultipleFormula(`IF(ISNUMBER($B$5),IFERROR(${exitFormulas[index]},""),NA())`, results[exitKey], format, assumptions.exitMultiple),
-        formula(`IFERROR(${growthFormulas[index]},"")`, results[growthKey], format)
+        modelFormula(exit[index], valuationValue(results, exitKey), format),
+        modelFormula(growth[index], valuationValue(results, growthKey), format)
       ];
     })
   ];
 }
 
-function buildSensitivity(assumptions, results, sensitivityData) {
+function buildSensitivity(results, data, company) {
   if (!results) return [['SENSITIVITY'], ['Sensitivity analysis unavailable']];
-  const data = sensitivityData ?? generateSensitivity(results, assumptions);
+  const { assumptions } = results;
+  const { rowValues, colValues, matrix } = data ?? generateSensitivityGrid(company, assumptions);
+  const last = column(assumptions.horizon);
+  const final = (row) => dcfRef(`$${last}$${row}`);
+  const baseWacc = dcfRef('$B$3');
+  const baseGrowth = dcfRef('$B$4');
+  const axis = (address, value, offset) =>
+    modelFormula(`IF(ISNUMBER(${address}),${address}${offset < 0 ? '' : '+'}${offset / 100},NA())`, Number.isFinite(value) ? value / 100 : null, PERCENT);
+
   return [
     ['IMPLIED SHARE PRICE SENSITIVITY'],
-    ['WACC / Terminal Growth', ...GROWTH_RANGE.map((growth) => numeric(growth / 100, PERCENT))],
-    ...WACC_RANGE.map((wacc, index) => {
+    ['WACC / Terminal Growth', ...colValues.map((value, index) => axis(baseGrowth, value, (index - 2) / 2))],
+    ...rowValues.map((wacc, index) => {
       const row = index + 3;
       return [
-        numeric(wacc / 100, PERCENT),
-        ...GROWTH_RANGE.map((_, col) => formula(
-          `IFERROR(('DCF Model'!$B$${BRIDGE_START}+'DCF Model'!$G$34/($A${row}-${column(col + 1)}$2)/(1+$A${row})^5)/'DCF Model'!$B$7,"")`,
-          data[index]?.[col],
-          CURRENCY
-        ))
+        axis(baseWacc, wacc, index - 2),
+        ...colValues.map((_, col) => {
+          const sheetCol = column(col + 1);
+          const rowWacc = `$A${row}`;
+          const scenarioGrowth = `${sheetCol}$2`;
+          const shares = dcfRef('$B$7');
+          const discountShift = `IF(${dcfRef('$B$9')},0.5,0)`;
+          const forecastPV = `NPV(${rowWacc},${dcfRef(`$B$${FCF_ROW}:$${last}$${FCF_ROW}`)})*(1+${rowWacc})^${discountShift}`;
+          const terminalRevenue = `${final(REVENUE_ROW)}*(1+${scenarioGrowth})`;
+          const terminalFcf = `(${terminalRevenue}*((${final(18)}-${final(21)})*(1-${final(19)})+${final(21)}-${final(20)}-${final(22)})+${final(NWC_ROW)})`;
+          const terminalPV = `${terminalFcf}/(${rowWacc}-${scenarioGrowth})/(1+${rowWacc})^(${dcfRef('$B$6')}-${discountShift})`;
+          const bridge = `-${dcfRef('$B$11')}+${dcfRef('$B$12')}-${dcfRef('$B$13')}-${dcfRef('$B$14')}`;
+          return modelFormula(
+            `IF(OR(${rowWacc}<=${scenarioGrowth},${rowWacc}<=-1,${shares}<=0),NA(),(${forecastPV}+${terminalPV}${bridge})/${shares})`,
+            matrix[index][col], CURRENCY
+          );
+        })
       ];
     }),
     [],
-    ['Forecast PV and terminal-year FCF are held at the base DCF assumptions.']
+    ['Each scenario re-discounts forecast cash flows and recalculates terminal FCF at its own growth rate.']
   ];
 }
 
@@ -211,13 +241,13 @@ function buildComps(company, comps) {
   ];
 }
 
-export function buildValuationWorkbook({ companyData, dcfAssumptions, dcfResults, sensitivityData, comps = [], isDemoData = false, dataWarnings = [] }) {
+export function buildValuationWorkbook({ companyData, dcfResults, sensitivityData, comps = [], isDemoData = false, dataWarnings = [] }) {
   const workbook = XLSX.utils.book_new();
   const financials = companyData.financials ?? [];
-  appendSheet(workbook, 'Summary', buildSummary(companyData, dcfAssumptions, dcfResults, isDemoData, dataWarnings), [34, 26, 23]);
-  appendSheet(workbook, 'Historical Financials', buildHistory(financials), [26, 15, 15, 15, 15, 15, 15, 15, 15, 15, 16, 17, 22, 34]);
-  appendSheet(workbook, 'DCF Model', buildDcf(financials, dcfAssumptions, dcfResults), [34, 19, 21, 15, 15, 15, 18]);
-  appendSheet(workbook, 'Sensitivity', buildSensitivity(dcfAssumptions, dcfResults, sensitivityData), [32, 14, 14, 14, 14, 14]);
+  appendSheet(workbook, 'Summary', buildSummary(companyData, dcfResults, isDemoData, dataWarnings), [34, 26, 23]);
+  appendSheet(workbook, 'Historical Financials', buildHistory(financials, dcfResults), [26, 15, 15, 15, 15, 15, 15, 15, 15, 15, 16, 17, 22, 34, 22]);
+  appendSheet(workbook, 'DCF Model', buildDcf(financials, dcfResults), [34, 19, 22, ...Array(dcfResults?.assumptions.horizon ?? 5).fill(15)]);
+  appendSheet(workbook, 'Sensitivity', buildSensitivity(dcfResults, sensitivityData, companyData), [32, 14, 14, 14, 14, 14]);
   appendSheet(workbook, 'Comps', buildComps(companyData, comps), [36, 13, 16, 19, 16, 16, 15, 15]);
   return workbook;
 }
