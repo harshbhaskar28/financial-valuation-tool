@@ -117,7 +117,7 @@ export const summarizeStatements = (annual, legacy = false) => annual.slice(-5).
     grossProfit: income.grossProfit ?? missing,
     opex: (legacy ? income.operatingExpenses || income.sellingGeneralAndAdministrativeExpenses : income.operatingExpenses) ?? missing,
     ebitda: income.ebitda ?? missing,
-    capex: cashFlow.capitalExpenditure ?? missing,
+    capex: Number.isFinite(cashFlow.capitalExpenditure) ? Math.abs(cashFlow.capitalExpenditure) : missing,
     nwc: totalCurrentAssets !== null && totalCurrentLiabilities !== null ? totalCurrentAssets - totalCurrentLiabilities : missing,
     fcf: cashFlow.freeCashFlow ?? missing,
     rdExpense: income.researchAndDevelopmentExpenses ?? missing,

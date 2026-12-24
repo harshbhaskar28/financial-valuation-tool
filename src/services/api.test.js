@@ -195,6 +195,20 @@ test('uses the unified endpoint, converts units without filling gaps, and retain
   });
 });
 
+test('treats negative unified CapEx as an outflow in the DCF summary and preserves zero and missing values', async () => {
+  const period = (year, capitalExpenditure) => ({
+    date: `${year}-12-31`, period: 'FY', cashFlow: { capitalExpenditure }
+  });
+  global.fetch.mockResolvedValueOnce(mockResponse({
+    profile: { name: 'CapEx Co' },
+    quote: {},
+    financials: { annual: [period(2024, -4e6), period(2023, 0), period(2022, null)], quarterly: [], ltm: null }
+  }));
+  const { data } = await fetchCompanyFinancials('capex');
+  expect(data.financials.map(({ capex }) => capex)).toEqual([null, 0, 4]);
+  expect(data.statements.annual[2].cashFlow.capitalExpenditure).toBe(-4);
+});
+
 test('matches legacy periods by fiscal date instead of borrowing numbers from a neighboring year', async () => {
   global.fetch.mockResolvedValueOnce(mockResponse(null));
   [income, [{ ...balance[0], date: income[0].date }], cashFlow, profile]
