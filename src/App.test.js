@@ -423,6 +423,19 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   expect(within(screen.getByRole('region', { name: 'Key Business Drivers' })).getByText('Revenue: $120.0M.')).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
   expect(await screen.findByText('First Co memo.')).toBeInTheDocument();
+  const memoRequests = () => global.fetch.mock.calls.flatMap(([url, request]) => {
+    if (!url.endsWith('/ai-analysis')) return [];
+    const body = JSON.parse(request.body);
+    return body.task === 'memo' ? [body] : [];
+  });
+  const [{ modelContext }] = memoRequests();
+  expect(modelContext).toMatchObject({
+    impliedPerShare: expect.any(Number), currentPrice: 25,
+    activeApproaches: expect.arrayContaining(['Discounted cash flow']),
+    wacc: 10, terminalGrowth: 2.5, exitMultiple: 12
+  });
+  expect(modelContext.upsidePct).toBeCloseTo((modelContext.impliedPerShare / 25 - 1) * 100);
+  expect(value.getAllByText(`$${modelContext.impliedPerShare.toFixed(2)}`).length).toBeGreaterThan(0);
   expect(within(screen.getByRole('region', { name: 'Key Thesis Risks' })).getByText('Customer concentration.')).toBeInTheDocument();
   const verdictResearch = within(screen.getByRole('region', { name: 'Valuation and company questions' }));
   expect(verdictResearch.getByRole('region', { name: 'Model-Implied Value' })).toBeInTheDocument();
@@ -431,6 +444,10 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   userEvent.click(chat.getByRole('button', { name: 'What was annual free cash flow?' }));
   expect(await screen.findByText('FY 2024 Revenue')).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
+  userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
+  await waitFor(() => expect(memoRequests()).toHaveLength(2));
+  expect(memoRequests()[1]).toEqual({ task: 'memo', ticker: 'FIRST', modelContext });
+  await screen.findByRole('button', { name: 'Generate Investment Memo' });
   userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
   await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expect.objectContaining({
     aiInsight: 'First Co memo.'
@@ -504,7 +521,7 @@ test('shows the bank verdict, opens the bank model, and exports edited bank P/E 
     },
     balanceSheet: { totalEquity: 125e6, totalAssets: 1000e6, goodwill: 10e6, preferredStock: 10e6,
       totalCurrentAssets: 100e6, totalCurrentLiabilities: 50e6 },
-    cashFlow: { capitalExpenditure: 4e6 }
+    cashFlow: { capitalExpenditure: 4e6, operatingCashFlow: -84159e6, freeCashFlow: -84163e6 }
   };
   global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
     profile: { name: 'Test Regional Bank', industry: 'Banks—Regional' },
@@ -521,10 +538,12 @@ test('shows the bank verdict, opens the bank model, and exports edited bank P/E 
   const risks = within(screen.getByRole('region', { name: 'Key Thesis Risks' }));
   expect(risks.getAllByRole('listitem')).toHaveLength(4);
   expect(risks.getByText(/Rate sensitivity: NII was \$90.0M/)).toBeInTheDocument();
+  expect(risks.queryByText(/cash burn|cash flow/i)).not.toBeInTheDocument();
   expect(global.fetch.mock.calls.some(([url]) => url.endsWith('/ai-analysis'))).toBe(false);
 
   userEvent.click(screen.getByRole('button', { name: 'Inspect bank model' }));
   expect(screen.getByRole('heading', { name: 'Bank Valuation Methods' })).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'P/E high multiple' }), { target: { value: '15' } });
   fireEvent.change(screen.getByRole('spinbutton', { name: 'P/E mid multiple' }), { target: { value: '14' } });
   userEvent.click(screen.getByRole('button', { name: 'Bank Model' }));
   expect(screen.getByRole('heading', { name: 'Bank Valuation Model' })).toBeInTheDocument();
@@ -532,7 +551,7 @@ test('shows the bank verdict, opens the bank model, and exports edited bank P/E 
   expect(screen.queryByRole('heading', { name: 'DCF Assumptions' })).not.toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
   await waitFor(() => expect(exportValuationExcel).toHaveBeenCalledWith(expect.objectContaining({
-    dcfResults: null, sensitivityData: null, historicalBands: { pe: { mid: '14' } }
+    dcfResults: null, sensitivityData: null, historicalBands: { pe: { mid: '14', high: '15' } }
   })));
   userEvent.click(screen.getByRole('button', { name: 'Open Football Field & Bank Valuation' }));
   expect(screen.getByRole('heading', { name: 'Bank Valuation Methods' })).toBeInTheDocument();

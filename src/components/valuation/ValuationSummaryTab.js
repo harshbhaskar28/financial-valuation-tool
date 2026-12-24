@@ -29,13 +29,26 @@ function calculateDcfBands(company, results) {
   }));
 }
 
-function HistoricalBands({ company, defaults, values, onChange, valuations, bank = false }) {
+function HistoricalBands({ company, defaults, values, onChange, valuations, bankMetrics }) {
+  const bank = Boolean(bankMetrics);
   return (
     <div className="rounded-lg border border-gray-200 p-4">
       <h4 className="font-semibold">{bank ? 'Bank P/E Multiple' : 'Historical Multiples'}</h4>
       <p className="text-sm text-gray-600 mt-1">{bank
-        ? 'Defaults use the current P/E ±15% and anchor the midpoint to market price. Enter your own bounds for an independent assumption.'
+        ? 'Justified P/E uses ROE, sustainable payout and cost of equity (±1 percentage point). It is applied to reported common EPS. Enter bounds to override.'
         : 'Defaults use the current multiple ±15%, not observed historical quotes. Enter your own bounds to override them.'}</p>
+      {bank && <dl className="my-2 space-y-1 text-sm tabular-nums">
+        {[
+          ['ROE', percentage(bankMetrics.roe)],
+          ['Cost of Equity', percentage(bankMetrics.costOfEquity)],
+          ['Long-term growth', percentage(defaults.pe?.longTermGrowth)],
+          ['Sustainable payout', percentage(defaults.pe?.sustainablePayout)],
+          ['Justified P/E', formatMultiple(defaults.pe?.justifiedPe)],
+          ['Current P/E', formatMultiple(bankMetrics.currentPe)]
+        ].map(([label, value]) => <div key={label} className="flex gap-2 justify-between">
+          <dt>{label}</dt><dd className="font-semibold text-right">{value}</dd>
+        </div>)}
+      </dl>}
       {Object.entries(bank ? { pe: 'P/E' } : { evEbitda: 'EV/EBITDA', pe: 'P/E' }).map(([method, name]) => {
         const valuation = valuations[method];
         return (
@@ -57,7 +70,9 @@ function HistoricalBands({ company, defaults, values, onChange, valuations, bank
             </div>
             {valuation ? <p className="text-sm mt-2">Midpoint: <strong>{bank
               ? formatSignedCurrency(valuation.mid, 2, company.quoteCurrency ?? company.currency) : dollars(valuation.mid)}</strong> ({percentage(priceUpside(valuation.mid, company.currentPrice))})</p>
-              : <p className="text-sm mt-2 text-gray-600">Requires positive financial basis and shares, and non-negative multiples ordered Low ≤ Mid ≤ High.</p>}
+              : <p className="text-sm mt-2 text-gray-600">{bank && !defaults.pe
+                ? 'P/E is excluded because an independent multiple could not be calculated from the available inputs.'
+                : 'Requires positive financial basis and shares, and non-negative multiples ordered Low ≤ Mid ≤ High.'}</p>}
           </fieldset>
         );
       })}
@@ -130,7 +145,7 @@ function BankValuationMethods({ company, metrics, valuations, defaults, historic
             ['Terminal excess return (M)', money(excessReturn?.terminalExcessReturn, 1)],
             ['Implied midpoint per share', money(excessReturn?.mid)]
           ]} />
-        <HistoricalBands bank company={company} defaults={defaults} values={historicalBands}
+        <HistoricalBands bankMetrics={metrics} company={company} defaults={defaults} values={historicalBands}
           onChange={onHistoricalBandsChange} valuations={valuations} />
       </div>
     </section>
@@ -173,7 +188,9 @@ export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssu
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-gray-600">Upside/downside uses the midpoint. DCF bands vary WACC by ±1 percentage point where valid.</p>
+        <p className="mt-3 text-xs text-gray-600">Upside/downside uses the midpoint. {isBank
+          ? 'Bank model bands vary cost of equity by ±1 percentage point where valid.'
+          : 'DCF bands vary WACC by ±1 percentage point where valid.'}</p>
       </section>
 
       {isBank ? <BankValuationMethods company={companyData} metrics={bankMetrics} valuations={bankValuation}

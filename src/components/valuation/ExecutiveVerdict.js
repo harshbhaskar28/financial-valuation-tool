@@ -43,7 +43,8 @@ export default function ExecutiveVerdict({
   const observations = Object.values(drivers.categories).filter(({ bullets }) => bullets.length);
   const risks = analyst.memo?.memo.risks ?? [];
   const bankRisks = !risks.length && isBank ? buildBankThesisRisks(company, periods) : [];
-  const riskSignals = Object.entries(drivers.categories).filter(([, { impact, bullets }]) => impact === 'negative' && bullets.length);
+  const riskSignals = isBank ? [] : Object.entries(drivers.categories).filter(([, { impact, bullets, riskSignal }]) =>
+    impact === 'negative' && (riskSignal || bullets.length));
 
   return (
     <div className="min-w-0 space-y-5">
@@ -138,7 +139,9 @@ export default function ExecutiveVerdict({
             <>
               {riskSignals.length > 0 && (
                 <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted">
-                  {riskSignals.map(([key, { metricBadge }]) => <li key={key}><strong className="text-ink">{riskMetrics[key]}:</strong> {metricBadge}</li>)}
+                  {riskSignals.map(([key, { metricBadge, riskSignal }]) => (
+                    <li key={key}><strong className="text-ink">{riskSignal ? 'Cash flow' : riskMetrics[key]}:</strong> {riskSignal || metricBadge}</li>
+                  ))}
                 </ul>
               )}
               <p className="mt-3 text-sm leading-relaxed text-muted">

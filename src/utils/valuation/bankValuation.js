@@ -109,10 +109,13 @@ export function calculateBankExcessReturnValuation(company, { costOfEquity, long
 }
 
 export function calculateBankPeValuation(company, bandOverrides = {}) {
-  const { eps, netIncomeToCommon, sharesOutstanding, currentPe } = computeBankMetrics(company);
-  const defaults = { low: currentPe === null ? null : currentPe * 0.85,
-    mid: currentPe, high: currentPe === null ? null : currentPe * 1.15 };
+  const { eps, netIncomeToCommon, sharesOutstanding, currentPe, roe, costOfEquity } = computeBankMetrics(company);
+  const longTermGrowth = 3;
+  if (!(roe > longTermGrowth) || !validRates(costOfEquity, longTermGrowth)) return null;
+  const sustainablePayout = 100 * (1 - longTermGrowth / roe);
+  const [low, mid, high] = rates(costOfEquity).map((rate) => sustainablePayout / (rate - longTermGrowth));
+  const defaults = { low, mid, high };
   const multiples = Object.fromEntries(Object.entries(defaults).map(([point, value]) => [point, bandOverrides.pe?.[point] ?? value]));
   const band = calculateMultipleBand({ basis: netIncomeToCommon, shares: sharesOutstanding, multiples });
-  return band ? { ...band, eps, currentPe } : null;
+  return band ? { ...band, eps, currentPe, justifiedPe: mid, sustainablePayout, roe, costOfEquity, longTermGrowth } : null;
 }

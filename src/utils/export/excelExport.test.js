@@ -345,6 +345,10 @@ test('round-trips a bank workbook with the same model-implied value and edited P
   expect(rowWith(sheet, 'P/TBV vs. ROTCE').getCell(4).value).toBeGreaterThan(0);
   expect(rowWith(sheet, 'P/E Multiple').getCell(3).value).toBe(28);
   expect(rowWith(sheet, 'P/E Multiple').getCell(5).result).toBeCloseTo(28 / 30 - 1);
+  expect(rowWith(sheet, 'ROE').getCell(2).value).toBeCloseTo(20 / 115);
+  expect(rowWith(sheet, 'Sustainable payout').getCell(2).value).toBeCloseTo(0.8275);
+  expect(rowWith(sheet, 'Justified P/E').getCell(2).value).toBeCloseTo(82.75 / 6.5);
+  expect(rowWith(sheet, 'Current P/E').getCell(2).value).toBe(15);
   expect(rowWith(sheet, 'Relative valuation (comps P/E)').getCell(3).value).toBe(24);
   const total = rowWith(sheet, 'Model-Implied Value');
   expect(total.getCell(3).formula).toContain('AVERAGE(C19:C22)');
@@ -364,6 +368,7 @@ test('leaves unavailable bank methods blank rather than exporting invalid formul
   const sheet = workbook.getWorksheet('Bank Valuation');
   expect(rowWith(sheet, 'P/E Multiple').getCell(3).value).toBeNull();
   expect(rowWith(sheet, 'P/E Multiple').getCell(5).result).toBe('');
+  expect(rowWith(sheet, 'Justified P/E').getCell(2).value).toBeNull();
   expect(rowWith(sheet, 'Model-Implied Value').getCell(3).result).toBe('');
   expect(workbook.getWorksheet('Cover').getCell('B10').result).toBe('');
 });

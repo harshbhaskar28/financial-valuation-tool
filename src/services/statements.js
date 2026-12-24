@@ -146,6 +146,8 @@ export const summarizeStatements = (annual, legacy = false) => annual.slice(-5).
     sgaExpense: income.sellingGeneralAndAdministrativeExpenses ?? missing,
     depAmort: income.depreciationAndAmortization ?? missing,
     ebit: income.ebit,
+    incomeBeforeTax: income.incomeBeforeTax,
+    incomeTaxExpense: income.incomeTaxExpense,
     netIncome: income.netIncome,
     dividendsPaid: cashFlow.dividendsPaid
   };

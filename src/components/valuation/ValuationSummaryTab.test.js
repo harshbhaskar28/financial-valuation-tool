@@ -31,10 +31,23 @@ test('renders the bank cards and editable P/E bounds, not industrial secondary m
   expect(screen.getByRole('heading', { name: 'Excess Return Model' })).toBeInTheDocument();
   expect(screen.getByText('TBV/share (est.)')).toBeInTheDocument();
   expect(screen.getByText('5 years')).toBeInTheDocument();
+  expect(screen.getByText('Sustainable payout')).toBeInTheDocument();
+  expect(screen.getByText('Justified P/E')).toBeInTheDocument();
+  expect(screen.getByText(/Bank model bands vary cost of equity/)).toBeInTheDocument();
+  expect(screen.queryByText(/DCF bands vary WACC/)).not.toBeInTheDocument();
   expect(screen.getByRole('spinbutton', { name: 'P/E mid multiple' })).toHaveValue(14);
   const synthesis = within(screen.getByRole('table', { name: 'Model-implied value synthesis' }));
   expect(within(synthesis.getByRole('row', { name: /^P\/E Multiple / })).getByRole('cell', { name: '$28.00' })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Secondary Valuation Methods' })).not.toBeInTheDocument();
+});
+
+test('excludes P/E from weighting when ROE does not support sustainable growth', () => {
+  const lowReturnBank = { ...companyData, financials: [{ ...companyData.financials[0],
+    totalEquity: 710, goodwill: 650 }] };
+  const { data, priceTarget } = buildValuationSummary({ companyData: lowReturnBank });
+  const active = priceTarget.groups.filter(({ methodCount }) => methodCount > 0);
+  expect(active.map(({ id }) => id)).toEqual(['bank-intrinsic', 'bank-ptbv']);
+  expect(priceTarget.target).toBeCloseTo(data.rows.reduce((sum, row) => sum + row.mid, 0) / 2);
 });
 
 test('withholds model values when bank inputs are missing or reporting and quote currencies differ', () => {

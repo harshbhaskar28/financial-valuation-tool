@@ -159,7 +159,7 @@ function appendBankWorkbook(workbook, company, comps, historicalBands, isDemoDat
   const currency = company.currency ?? company.statements?.currency;
   const money = financeFormat(currency, MONEY);
   const price = financeFormat(currency, CURRENCY);
-  const { bankMetrics: metrics, priceTarget, data } = buildBankValuationSummary({ companyData: company, comps, historicalBands });
+  const { bankMetrics: metrics, defaults, priceTarget, data } = buildBankValuationSummary({ companyData: company, comps, historicalBands });
   const { target } = priceTarget;
   const basisNote = metrics.tbvEstimated && Number.isFinite(metrics.tangibleCommonEquity)
     ? 'Tangible book inputs are estimated because deductions are missing, partial, or drawn from the prior fiscal year.'
@@ -200,7 +200,15 @@ function appendBankWorkbook(workbook, company, comps, historicalBands, isDemoDat
   bankRows.push(
     ['Model-Implied Value', undefined, formula(`IF(COUNT(${mids}),AVERAGE(${mids}),"")`, target, price)],
     [],
-    ['The model equally weights available midpoints. The default P/E midpoint is anchored to the current share price.']
+    ['The model equally weights available midpoints. P/E is excluded when an independent multiple or valid band is unavailable.'],
+    [],
+    ['Bank P/E Basis'],
+    ['ROE', numeric(rate(metrics.roe), PERCENT)],
+    ['Long-term growth', numeric(rate(defaults.pe?.longTermGrowth), PERCENT)],
+    ['Sustainable payout', numeric(rate(defaults.pe?.sustainablePayout), PERCENT)],
+    ['Justified P/E', numeric(defaults.pe?.justifiedPe, MULTIPLE)],
+    ['Current P/E', numeric(metrics.currentPe, MULTIPLE)],
+    ['Default P/E = sustainable payout / (cost of equity − growth), applied to reported common EPS. Default bands vary cost of equity by ±1 percentage point; user edits override those bounds.']
   );
   const cover = buildCover(company, null, isDemoData, dataWarnings, asOf, { totalRow, target });
   appendSheet(workbook, 'Cover', cover, {
@@ -208,7 +216,7 @@ function appendBankWorkbook(workbook, company, comps, historicalBands, isDemoDat
     totals: [10], notes: [4, 11], noteStart: 2
   });
   appendSheet(workbook, 'Bank Valuation', bankRows, {
-    banners: [1, 4, 17, 18], totals: [totalRow], notes: [2, bankRows.length]
+    banners: [1, 4, 17, 18, totalRow + 4], totals: [totalRow], notes: [2, totalRow + 2, bankRows.length]
   });
   const history = buildHistory(company.financials ?? [], null).slice(0, -2);
   appendSheet(workbook, 'Historical Financials', history, { notes: [2] });

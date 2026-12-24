@@ -81,11 +81,26 @@ test('excess return discounts explicit and terminal spreads, with a linear fade'
   expect(calculateBankExcessReturnValuation({})).toBeNull();
 });
 
+test('bank earnings multiple uses a sustainable payout and cost of equity rather than the market price', () => {
+  const value = calculateBankPeValuation(company);
+  expect(value).toMatchObject({ eps: 2, currentPe: 15, costOfEquity: 10, longTermGrowth: 3 });
+  expect(value.roe).toBeCloseTo(20 / 115 * 100);
+  expect(value.sustainablePayout).toBeCloseTo(82.75);
+  expect(value.justifiedPe).toBeCloseTo(82.75 / 7);
+  expect(value.low).toBeCloseTo(2 * 82.75 / 8);
+  expect(value.mid).toBeCloseTo(2 * 82.75 / 7);
+  expect(value.high).toBeCloseTo(2 * 82.75 / 6);
+  expect(calculateBankPeValuation({ ...company, currentPrice: 50 }).mid).toBe(value.mid);
+  expect(calculateBankPeValuation({ ...company, currentPrice: null }).mid).toBe(value.mid);
+});
+
 test('bank earnings multiple supports overrides and rejects negative earnings and invalid bands', () => {
-  expect(calculateBankPeValuation(company)).toMatchObject({ low: 25.5, mid: 30, high: 34.5, eps: 2, currentPe: 15 });
   expect(calculateBankPeValuation(company, { pe: { low: 10, mid: 12, high: 14 } }))
     .toMatchObject({ low: 20, mid: 24, high: 28 });
   expect(calculateBankPeValuation(company, { pe: { low: 20 } })).toBeNull();
   expect(calculateBankPeValuation({ ...company, financials: [{ ...financial, netIncomeToCommon: -1 }] })).toBeNull();
   expect(calculateBankPeValuation({})).toBeNull();
+  const overrides = { pe: { low: 10, mid: 12, high: 14 } };
+  expect(calculateBankPeValuation({ ...company, financials: [{ ...financial, totalEquity: null }] }, overrides)).toBeNull();
+  expect(calculateBankPeValuation({ ...company, financials: [{ ...financial, netIncomeToCommon: 2 }] })).toBeNull();
 });

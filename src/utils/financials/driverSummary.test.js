@@ -103,6 +103,37 @@ test('fallback explains observed data, attributes it and refrains from inventing
   expect(fallback.categories.capexAndFcf.bullets[3].text).toMatch(/FCF \/ EBITDA conversion: 133.3%/);
 });
 
+test('flags cash burn when current and prior free cash flow are negative without inventing FCF growth', () => {
+  const annual = [period('2023-12-31', 5000, 12), period('2024-12-31', 6500, 12)];
+  Object.assign(annual[0].cashFlow, { operatingCashFlow: 1085, capitalExpenditure: 1574 });
+  Object.assign(annual[1].cashFlow, { operatingCashFlow: -2629, capitalExpenditure: 1563 });
+  annual[1].incomeStatement.ebit = -3431;
+  const { latest, prior, yoy } = buildPnlFcfSummary(annual);
+  expect(prior.fcf).toBe(-489);
+  expect(latest.fcf).toBe(-4192);
+  expect(yoy.fcf).toBeNull();
+  expect(buildFallbackDriverCommentary({ statements: { annual, quarterly: [], currency: 'USD' } }, annual).categories.capexAndFcf)
+    .toMatchObject({
+      impact: 'negative', metricBadge: '—',
+      riskSignal: 'Free cash flow was negative (−$4,192.0M). Operating cash flow fell 342.3% YoY to −$2,629.0M.'
+    });
+});
+
+test.each([
+  [-5, -1, null, null, 'negative', 'Operating cash flow was negative'],
+  [100, 75, 50, 55, 'negative', 'Operating cash flow fell 25.0% YoY'],
+  [100, 95, -5, -1, 'negative', 'Free cash flow was negative'],
+  [100, 95, 50, 55, 'positive', undefined],
+  [null, null, null, null, 'neutral', undefined]
+])('screens changes in operating cash flow without marking unknown data as cash burn', (priorOcf, latestOcf, priorFcf, latestFcf, impact, risk) => {
+  const annual = [period('2023-12-31', 100, 12), period('2024-12-31', 100, 12)];
+  Object.assign(annual[0].cashFlow, { operatingCashFlow: priorOcf, capitalExpenditure: null, freeCashFlow: priorFcf });
+  Object.assign(annual[1].cashFlow, { operatingCashFlow: latestOcf, capitalExpenditure: null, freeCashFlow: latestFcf });
+  const { capexAndFcf } = buildFallbackDriverCommentary({ statements: { annual, quarterly: [], currency: 'USD' } }, annual).categories;
+  expect(capexAndFcf.riskSignal).toEqual(risk ? expect.stringContaining(risk) : undefined);
+  expect(capexAndFcf.impact).toBe(impact);
+});
+
 test('keeps primary and analyst citations, rejects unsafe links and falls back only for missing categories', () => {
   const fallback = buildFallbackDriverCommentary({}, []);
   const payload = { categories: { revenue: { bullets: [
