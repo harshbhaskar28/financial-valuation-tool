@@ -1,7 +1,7 @@
 import React from 'react';
-import { Download, TrendingUp } from 'lucide-react';
+import { ArrowRight, Download, TrendingUp } from 'lucide-react';
 
-export default function Header({ companyData, showExports = true, onExportCsv, onExportExcel, onExportPdf }) {
+export default function Header({ companyData, showExports = true, onOpenModel, onExportCsv, onExportExcel, onExportPdf }) {
   const exportActions = [
     ['Export CSV', onExportCsv],
     ['Export Excel', onExportExcel],
@@ -19,6 +19,11 @@ export default function Header({ companyData, showExports = true, onExportCsv, o
           <p className="mt-1 text-xs font-medium text-muted">A workspace for fundamental investors</p>
         </div>
       </div>
+      {companyData && !showExports && (
+        <button type="button" className="action-secondary" onClick={onOpenModel}>
+          Open Full Model <ArrowRight size={15} aria-hidden="true" />
+        </button>
+      )}
       {companyData && showExports && (
         <div className="flex flex-wrap gap-2">
           {exportActions.map(([label, onClick]) => (

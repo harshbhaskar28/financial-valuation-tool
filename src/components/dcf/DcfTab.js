@@ -172,11 +172,11 @@ export default function DcfTab({ active = true, companyData, dcfAssumptions, onA
       ) : aiAssumptionsStatus?.source === 'ai' ? (
         <AlertBanner>
           <strong>AI-Generated DCF Assumptions</strong>
-          <p>{aiAssumptionsStatus.provider === 'anthropic' ? 'Claude' : 'AI'} suggested these assumptions using historical financials. You can adjust them to run custom scenarios.</p>
+          <p>These starting assumptions use historical financials. Adjust any driver to run your own scenarios.</p>
         </AlertBanner>
       ) : aiAssumptionsStatus?.source === 'fallback' && (
         <AlertBanner type="warning">
-          <strong>Using default heuristic DCF assumptions.</strong> {aiAssumptionsStatus.error}
+          Using baseline assumptions derived from historical fundamentals. Customize any driver in the DCF Model.
         </AlertBanner>
       )}
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { formatSignedCurrency } from '../../utils/formatters';
 
-export default function CompanyContext({ company }) {
+export default function CompanyContext({ company, children }) {
   const stats = [
     ['Current price', formatSignedCurrency(company.currentPrice, 2, company.quoteCurrency)],
     ['Market cap', Number.isFinite(company.marketCap) ? `${formatSignedCurrency(company.marketCap, 0, company.quoteCurrency)}M` : '—'],
@@ -22,6 +22,7 @@ export default function CompanyContext({ company }) {
           </div>
         ))}
       </dl>
+      {children}
     </section>
   );
 }

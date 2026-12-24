@@ -13,7 +13,7 @@ const suggestedQuestions = [
   'How has free cash flow changed year over year?',
   'What do the balance sheet and debt levels tell us?'
 ];
-const attribution = ({ fallback, label, provider }) => (fallback ? label : provider && `AI-generated · ${provider}`);
+const attribution = ({ fallback, label, provider }) => (fallback ? label : provider && 'AI-generated');
 const Attribution = ({ result }) => attribution(result)
   ? <p className="eyebrow">{attribution(result)}</p> : null;
 
@@ -33,7 +33,7 @@ export function useAnalyst(company) {
     const result = await fetchAIMemo(company);
     finish(() => ({
       memoPending: false,
-      memoError: result.error,
+      memoError: Boolean(result.error),
       memo: result.memo ? result : null
     }));
   };
@@ -45,7 +45,7 @@ export function useAnalyst(company) {
     const result = await askAIAnalyst(company, question);
     finish((previous) => ({
       pendingQuestion: null,
-      qaError: result.error,
+      qaError: Boolean(result.error),
       exchanges: result.answer ? [...previous.exchanges, { question, ...result }] : previous.exchanges
     }));
   };
@@ -73,7 +73,7 @@ export default function AiMemoPanel({ company, analyst, disabled, overview }) {
               {memoPending ? 'Generating memo…' : 'Generate Investment Memo'}
             </button>
           </div>
-          {memoError && <div className="mt-3"><AlertBanner type="error">{memoError}</AlertBanner></div>}
+          {memoError && <div className="mt-3"><AlertBanner type="error">The investment memo is unavailable right now. Please try again later.</AlertBanner></div>}
           {memo && (
             <article aria-label={`${company.ticker} investment memo`} className="mt-4 space-y-4 rounded-lg bg-gray-50 p-4">
               <Attribution result={memo} />
@@ -119,7 +119,7 @@ export default function AiMemoPanel({ company, analyst, disabled, overview }) {
               />
               <button type="submit" disabled={qaDisabled || !question.trim()} className="action-primary">Ask</button>
             </form>
-            {qaError && <div className="mt-3"><AlertBanner type="error">{qaError}</AlertBanner></div>}
+            {qaError && <div className="mt-3"><AlertBanner type="error">An answer is unavailable right now. Please try again later.</AlertBanner></div>}
             <div aria-live="polite" className="space-y-3">
               {exchanges.map(({ question, answer, citedMetrics, ...origin }, index) => (
                 <article key={index} className="mt-3 rounded-lg border border-line bg-white p-3 text-sm">

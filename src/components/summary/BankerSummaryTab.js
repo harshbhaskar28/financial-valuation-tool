@@ -155,7 +155,7 @@ export default function BankerSummaryTab({ companyData, loading }) {
 
   const sourceLabel = commentary.source === 'backend'
     ? commentary.fallback ? commentary.label || 'Rules-based commentary'
-      : commentary.provider ? `AI-generated · ${commentary.provider}` : 'Sourced Driver Commentary'
+      : commentary.provider ? 'AI-generated' : 'Sourced Driver Commentary'
     : source === 'demo' ? 'Illustrative Demo Data'
       : canFetch && !pending ? 'Reported Financials (Offline Fallback)' : 'Reported Financials';
   const tableProps = { data, currency, selected, onSelect: setSelected };

@@ -1,20 +1,38 @@
 import React from 'react';
-import { ArrowRight, ChartNoAxesCombined, FileSpreadsheet } from 'lucide-react';
+import { ArrowRight, Calculator, ChartNoAxesCombined, DollarSign, FileSpreadsheet, FileText, Table2 } from 'lucide-react';
 import { buildFallbackDriverCommentary } from '../../utils/financials/driverSummary';
-import { hasCurrencyMismatch } from '../../utils/formatters';
+import { formatMultiple, formatNullablePercent, hasCurrencyMismatch } from '../../utils/formatters';
 import { buildPriceTarget } from '../../utils/valuation/priceTarget';
 import AiMemoPanel from '../financials/AiMemoPanel';
 import PriceTargetCard from './PriceTargetCard';
 import { buildValuationSummary } from './ValuationSummaryTab';
 
 const riskMetrics = { revenue: 'Revenue YoY', costAndMargin: 'EBITDA margin YoY', workingCapital: 'Increase in operating NWC', capexAndFcf: 'Free cash flow YoY' };
+const deepDives = [
+  ['dcf', 'DCF Model', 'Edit assumptions and stress-test scenarios.', Calculator],
+  ['financials', 'Financials', 'Explore the full income, balance sheet, and cash flow statements.', FileText],
+  ['summary', 'P&L & FCF Summary', 'Trace margins, working capital, and cash conversion.', Table2],
+  ['comps', 'Comps Analysis', 'Benchmark valuation against selected peers.', DollarSign],
+  ['valuation', 'Football Field', 'Compare value ranges across methods.', ChartNoAxesCombined],
+  ['exports', 'Exports', 'Open model downloads for Excel, PDF, and CSV.', FileSpreadsheet]
+];
 
-export default function ExecutiveVerdict({ company, analyst, loading, dcfAvailable, dcfAssumptions, comps, historicalBands, onTabChange }) {
+export default function ExecutiveVerdict({
+  company, analyst, loading, dcfAvailable, dcfAssumptions, comps, historicalBands, onTabChange,
+  isDemoData, assumptionsSource, editedAssumptions
+}) {
   const mismatch = hasCurrencyMismatch(company);
   const consensus = company.consensus ?? null;
-  const { priceTarget } = mismatch || loading
+  const { priceTarget, effectiveDcfAssumptions } = mismatch || loading
     ? { priceTarget: buildPriceTarget({ currentPrice: company.currentPrice, consensus }) }
     : buildValuationSummary({ companyData: company, dcfAvailable, dcfAssumptions, comps, historicalBands });
+  const activeGroups = priceTarget.groups.filter(({ methodCount }) => methodCount > 0);
+  const dcfActive = activeGroups.some(({ id }) => id === 'dcf');
+  const compsActive = activeGroups.some(({ id }) => id === 'comps');
+  const baseline = dcfActive && assumptionsSource !== 'ai' && !editedAssumptions;
+  const hasDemoPeers = comps.some(({ isDemo }) => isDemo === true);
+  const preliminary = priceTarget.target !== null && (baseline || isDemoData || hasDemoPeers);
+  const dcfBasis = editedAssumptions ? 'Customized assumptions' : baseline ? 'Baseline assumptions' : 'AI-assisted assumptions';
   const { annual, quarterly, ltm } = company.statements;
   const periods = ltm ? [ltm] : annual.length ? annual : quarterly;
   const drivers = buildFallbackDriverCommentary(company, periods);
@@ -31,11 +49,41 @@ export default function ExecutiveVerdict({ company, analyst, loading, dcfAvailab
       </div>
 
       <PriceTargetCard
-        compact pending={loading && !mismatch}
+        compact preliminary={preliminary} pending={loading && !mismatch}
         priceTarget={priceTarget} consensus={consensus}
         currentPrice={company.currentPrice} currency={company.quoteCurrency}
         unavailableReason={mismatch ? 'The model cannot compare prices when the reporting and quote currencies differ.' : undefined}
-      />
+      >
+        {!loading && (
+          <div className="mt-4 rounded-lg border border-line bg-gray-50 p-3 sm:p-4">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-ink">Model Basis &amp; Support</h3>
+            <div className="mt-2 grid gap-3 text-sm text-muted sm:grid-cols-2">
+              <div>
+                {dcfActive ? (
+                  <>
+                    <p><span className={`inline-block rounded-md px-2 py-0.5 text-xs font-bold ${baseline ? 'bg-amber-100 text-amber-900' : 'bg-forest-soft text-forest'}`}>{dcfBasis}</span></p>
+                    <p className="mt-1.5 tabular-nums">
+                      WACC {formatNullablePercent(effectiveDcfAssumptions.wacc)} · Terminal growth {formatNullablePercent(effectiveDcfAssumptions.terminalGrowth)} · Exit multiple {formatMultiple(effectiveDcfAssumptions.exitMultiple, 1)}
+                    </p>
+                    <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline" onClick={() => onTabChange('dcf')}>Tune in DCF <ArrowRight size={13} aria-hidden="true" /></button>
+                  </>
+                ) : <p>Discounted cash flow is not contributing to this estimate.</p>}
+              </div>
+              <div>
+                <p className="font-semibold text-ink">{activeGroups.length} of {priceTarget.groups.length} valuation approaches active</p>
+                {activeGroups.length > 0 && <p className="mt-1.5">Equally weighted: {activeGroups.map(({ label }) => label).join(' · ')}</p>}
+                {!comps.length && <p className="mt-1">Peer comps not added. <button type="button" className="inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline" onClick={() => onTabChange('comps')}>Add Comps <ArrowRight size={13} aria-hidden="true" /></button></p>}
+                {comps.length > 0 && !compsActive && <p className="mt-1">Added peers do not produce a usable valuation.</p>}
+              </div>
+            </div>
+            {(isDemoData || hasDemoPeers) && (
+              <p className="mt-3 rounded-md bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-900">
+                {[isDemoData && 'Company data is illustrative', hasDemoPeers && (compsActive ? 'Includes illustrative demo peer data' : 'Added peers include illustrative demo data')].filter(Boolean).join(' · ')}
+              </p>
+            )}
+          </div>
+        )}
+      </PriceTargetCard>
 
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
         <section aria-labelledby="business-drivers" className="workspace-card p-4 sm:p-6">
@@ -78,18 +126,22 @@ export default function ExecutiveVerdict({ company, analyst, loading, dcfAvailab
       </div>
 
       <AiMemoPanel company={company} analyst={analyst} disabled={loading} overview />
-      <div className="workspace-card flex flex-wrap items-center gap-3 p-4 sm:p-5">
-        <div className="mr-auto">
-          <h3 className="font-bold">Go deeper into the model</h3>
-          <p className="mt-1 text-sm text-muted">Edit assumptions, reconcile valuation methods, or download your work.</p>
+      <section aria-labelledby="deep-dive-heading" className="workspace-card p-4 sm:p-5">
+        <h3 id="deep-dive-heading" className="text-lg font-bold">Go deeper into the model</h3>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {deepDives.map(([id, label, description, Icon]) => (
+            <button key={id} type="button" aria-labelledby={`title-${id}`} aria-describedby={`detail-${id}`}
+              onClick={() => onTabChange(id === 'exports' ? 'dcf' : id)} className="flex items-start gap-2.5 rounded-lg border border-line px-3 py-3 text-left transition-colors hover:border-forest-line hover:bg-forest-soft">
+              <Icon size={17} className="mt-0.5 shrink-0 text-forest" aria-hidden="true" />
+              <span className="flex-1">
+                <span id={`title-${id}`} className="block text-sm font-bold">{label}</span>
+                <span id={`detail-${id}`} className="mt-1 block text-xs text-muted">{description}</span>
+              </span>
+              <ArrowRight size={15} className="mt-0.5 shrink-0 text-forest" aria-hidden="true" />
+            </button>
+          ))}
         </div>
-        <button type="button" className="action-secondary" onClick={() => onTabChange('valuation')}>
-          <ChartNoAxesCombined size={16} aria-hidden="true" /> Explore valuation ranges
-        </button>
-        <button type="button" className="action-primary" onClick={() => onTabChange('dcf')}>
-          <FileSpreadsheet size={16} aria-hidden="true" /> Model &amp; exports <ArrowRight size={15} aria-hidden="true" />
-        </button>
-      </div>
+      </section>
     </div>
   );
 }

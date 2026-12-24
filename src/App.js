@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import AlertBanner from './components/common/AlertBanner';
 import CompsTab from './components/comps/CompsTab';
 import DcfTab from './components/dcf/DcfTab';
@@ -8,6 +8,7 @@ import CompanyContext from './components/layout/CompanyContext';
 import Header from './components/layout/Header';
 import TabNav from './components/layout/TabNav';
 import CompanySearchTab from './components/search/CompanySearchTab';
+import TickerSearch from './components/search/TickerSearch';
 import BankerSummaryTab from './components/summary/BankerSummaryTab';
 import ExecutiveVerdict from './components/valuation/ExecutiveVerdict';
 import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
@@ -36,14 +37,21 @@ export default function App() {
   const [dataWarnings, setDataWarnings] = useState([]);
   const [notification, setNotification] = useState(null);
   const [dcfAssumptions, setDcfAssumptions] = useState(DEFAULT_DCF_ASSUMPTIONS);
-  const [aiAssumptionsStatus, setAiAssumptionsStatus] = useState({ source: null, provider: null, error: null });
+  const [aiAssumptionsStatus, setAiAssumptionsStatus] = useState({ source: null });
   const [comps, setComps] = useState([]);
   const [historicalBands, setHistoricalBands] = useState({});
   const [loading, setLoading] = useState(false);
   const [loadingComparable, setLoadingComparable] = useState(false);
   const [compTicker, setCompTicker] = useState('');
   const [recentTickers, setRecentTickers] = useState(readRecentTickers);
+  const workspace = useRef(null);
   const analyst = useAnalyst(companyData);
+
+  const navigate = (tab) => {
+    if (tab === activeTab) return;
+    setActiveTab(tab);
+    workspace.current?.scrollIntoView?.({ block: 'start' });
+  };
 
   useEffect(() => {
     try {
@@ -61,7 +69,7 @@ export default function App() {
     setNotification(null);
     setLoading(true);
     try {
-      const { data, isDemo, error, warnings } = await fetchCompanyFinancials(symbol);
+      const { data, isDemo, warnings } = await fetchCompanyFinancials(symbol);
       if (data.ticker !== companyData?.ticker) {
         setHistoricalBands({});
         setComps([]);
@@ -70,15 +78,15 @@ export default function App() {
       setCompanyData(data);
       setIsDemoData(isDemo);
       setDataWarnings(warnings);
-      if (isDemo) setNotification({ type: 'warning', message: `Could not load live financials for ${symbol}. ${error}` });
+      if (isDemo) setNotification({ type: 'warning', message: `Could not load live financials for ${symbol}. You can explore the workspace with illustrative data.` });
       setRecentTickers((previous) => [symbol, ...previous.filter((item) => item !== symbol)].slice(0, RECENT_TICKERS_LIMIT));
-      setAiAssumptionsStatus({ source: null, provider: null, error: null });
+      setAiAssumptionsStatus({ source: null });
       setDcfAssumptions({ ...DEFAULT_DCF_ASSUMPTIONS, sharesOutstanding: data.sharesOutstanding });
 
       if (canModelDcf(data)) {
-        const { assumptions, source, provider, error, reasoning } = await fetchAIAssumptions(data);
+        const { assumptions, source, reasoning } = await fetchAIAssumptions(data);
         setDcfAssumptions(assumptions);
-        setAiAssumptionsStatus({ source, provider, error, reasoning });
+        setAiAssumptionsStatus({ source, reasoning, initialAssumptions: assumptions });
       }
     } finally {
       setLoading(false);
@@ -108,7 +116,7 @@ export default function App() {
       if (fallback.length) setNotification({
         type: 'warning',
         message: fallback.length === 1
-          ? `Using demo data for comparable ${fallback[0].data.ticker}. ${fallback[0].error}`
+          ? `Using demo data for comparable ${fallback[0].data.ticker}. Live financials were unavailable.`
           : `Using demo data for comparables ${fallback.map(({ data }) => data.ticker).join(', ')}.`
       });
       return true;
@@ -118,6 +126,9 @@ export default function App() {
   };
 
   const dcfAvailable = canModelDcf(companyData);
+  const isOverview = activeTab === 'search';
+  const searchProps = { ticker, onTickerChange: setTicker, onSearch: searchCompany, loading: loading || loadingComparable, recentTickers };
+  const editedAssumptions = Boolean(aiAssumptionsStatus.initialAssumptions && aiAssumptionsStatus.initialAssumptions !== dcfAssumptions);
 
   const getExportParams = () => ({
     companyData, dcfAssumptions, dcfResults: dcfAvailable ? calculateDCF(companyData, dcfAssumptions) : null,
@@ -135,11 +146,12 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen px-3 pb-10 pt-4 sm:px-6 sm:pt-6">
+    <div ref={workspace} className="min-h-screen px-3 pb-10 pt-4 sm:px-6 sm:pt-6">
       <div className="max-w-7xl mx-auto">
         <Header
           companyData={companyData}
-          showExports={activeTab !== 'search'}
+          showExports={!isOverview}
+          onOpenModel={() => navigate('dcf')}
           onExportCsv={dcfAvailable ? () => handleExport('CSV', () => exportValuationCsv(companyData, calculateDCF(companyData, dcfAssumptions))) : undefined}
           onExportExcel={() => handleExport('Excel', async () => {
             const { exportValuationExcel } = await import('./utils/export/excelExport');
@@ -150,8 +162,12 @@ export default function App() {
             exportValuationPdf(getExportParams());
           })}
         />
-        {companyData && <CompanyContext company={companyData} />}
-        <TabNav activeTab={activeTab} hasCompany={Boolean(companyData)} onTabChange={setActiveTab} />
+        {companyData && (
+          <CompanyContext company={companyData}>
+            {isOverview && <TickerSearch compact {...searchProps} />}
+          </CompanyContext>
+        )}
+        {!isOverview && <TabNav activeTab={activeTab} hasCompany={Boolean(companyData)} onTabChange={navigate} />}
         <main className="break-words">
           {notification && (
             <AlertBanner type={notification.type} onDismiss={() => setNotification(null)}>
@@ -177,21 +193,19 @@ export default function App() {
           )}
           {activeTab === 'search' && (
             <CompanySearchTab
-              ticker={ticker}
-              onTickerChange={setTicker}
-              onSearch={searchCompany}
+              searchProps={searchProps}
               companyData={companyData}
               isDemoData={isDemoData}
               dataWarnings={dataWarnings}
-              loading={loading || loadingComparable}
-              recentTickers={recentTickers}
+              loading={searchProps.loading}
               aiAssumptionsStatus={aiAssumptionsStatus}
             >
               {companyData && (
                 <ExecutiveVerdict
                   key={companyData.ticker} company={companyData} analyst={analyst} loading={loading}
                   dcfAvailable={dcfAvailable} dcfAssumptions={dcfAssumptions} comps={comps}
-                  historicalBands={historicalBands} onTabChange={setActiveTab}
+                  historicalBands={historicalBands} onTabChange={navigate} isDemoData={isDemoData}
+                  assumptionsSource={aiAssumptionsStatus.source} editedAssumptions={editedAssumptions}
                 />
               )}
             </CompanySearchTab>

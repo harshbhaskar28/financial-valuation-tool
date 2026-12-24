@@ -24,6 +24,14 @@ test('shows a clean unavailable state without consensus data', () => {
   expect(screen.queryByText(/Model-implied value is/)).not.toBeInTheDocument();
 });
 
+test('frames a preliminary estimate as a neutral comparison, not a directional verdict', () => {
+  render(<PriceTargetCard preliminary compact consensus={null} currentPrice={100} currency="USD"
+    priceTarget={buildPriceTarget({ rows: [{ category: 'dcf', mid: 46.5 }], currentPrice: 100 })} />);
+  expect(screen.getByRole('heading', { name: 'Preliminary Model-Implied Value' })).toBeInTheDocument();
+  expect(screen.getByText('53.5% below current price')).toBeInTheDocument();
+  expect(screen.queryByText(/downside/i)).not.toBeInTheDocument();
+});
+
 test('rejects missing, non-positive and mismatched-currency consensus payloads', () => {
   expect(normalizeConsensus(null, 'USD')).toBeNull();
   expect(normalizeConsensus({ mean: 0, median: null }, 'USD')).toBeNull();

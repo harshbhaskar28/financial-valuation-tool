@@ -79,7 +79,7 @@ export function buildValuationSummary({ companyData, dcfAvailable, dcfAssumption
   const consensus = companyData.consensus ?? null;
   const priceTarget = buildPriceTarget({ rows: data.rows, currentPrice: data.currentPrice, consensus });
 
-  return { data, defaults, historicalMultiples, epv, ddm, consensus, priceTarget };
+  return { data, defaults, historicalMultiples, epv, ddm, consensus, priceTarget, effectiveDcfAssumptions: dcfResults?.assumptions };
 }
 
 export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssumptions, comps, historicalBands, onHistoricalBandsChange }) {

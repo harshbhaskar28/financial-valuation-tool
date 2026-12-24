@@ -20,7 +20,7 @@ const difference = (value) => {
   return `${formatNullablePercent(Math.abs(value))} ${rounded > 0 ? 'above' : 'below'}`;
 };
 
-export default function PriceTargetCard({ priceTarget, consensus, currentPrice, currency, compact, pending, unavailableReason }) {
+export default function PriceTargetCard({ priceTarget, consensus, currentPrice, currency, compact, preliminary, pending, unavailableReason, children }) {
   const money = (value) => formatSignedCurrency(value, 2, currency || 'USD');
   const { target, groups, consensusTarget } = priceTarget;
   const versusCurrent = direction(priceTarget.upsideVsCurrent);
@@ -30,14 +30,17 @@ export default function PriceTargetCard({ priceTarget, consensus, currentPrice, 
 
   return (
     <section aria-labelledby="price-target-heading" className="workspace-card p-4 sm:p-6">
-      <h2 id="price-target-heading" className="text-xl font-extrabold tracking-tight">Model-Implied Value</h2>
-      <p className="mt-1 text-sm text-muted">Compare the model’s present value per share with market expectations.</p>
+      <h2 id="price-target-heading" className="text-xl font-extrabold tracking-tight">{preliminary ? 'Preliminary Model-Implied Value' : 'Model-Implied Value'}</h2>
+      <p className="mt-1 text-sm text-muted">{preliminary ? 'Treat this as a starting point. Review the basis and coverage before drawing a conclusion.' : 'Compare the model’s present value per share with market expectations.'}</p>
+      {children}
       <div className="mt-4 grid gap-3 md:grid-cols-3 tabular-nums">
-        <div className="rounded-lg bg-forest p-4 text-white">
-          <p className="text-xs font-semibold uppercase tracking-wide text-forest-soft">Implied per share</p>
-          <p className="mt-1 text-3xl font-extrabold">{pending ? 'Pending' : money(target)}</p>
+        <div className={`rounded-lg p-4 ${preliminary ? 'border border-amber-200 bg-amber-50 text-ink' : 'bg-forest text-white'}`}>
+          <p className={`text-xs font-semibold uppercase tracking-wide ${preliminary ? 'text-muted' : 'text-forest-soft'}`}>Implied per share</p>
+          <p className={`mt-1 ${preliminary ? 'text-2xl font-semibold' : 'text-3xl font-extrabold'}`}>{pending ? 'Pending' : money(target)}</p>
           {!pending && target !== null && Number.isFinite(priceTarget.upsideVsCurrent) && (
-            <p className="mt-1 text-sm font-semibold text-forest-soft"><span>{versusCurrent.text}</span> vs. current</p>
+            preliminary
+              ? <p className="mt-1 text-xs text-muted">{difference(priceTarget.upsideVsCurrent)}{versusCurrent.text === 'In line' ? ' with' : ''} current price</p>
+              : <p className="mt-1 text-sm font-semibold text-forest-soft"><span>{versusCurrent.text}</span> vs. current</p>
           )}
         </div>
         <div className="rounded-lg bg-slate-50 p-4">
@@ -54,7 +57,7 @@ export default function PriceTargetCard({ priceTarget, consensus, currentPrice, 
           ) : (
             <>
               <p className="text-2xl font-semibold">{money(consensusTarget)}</p>
-              <p className={`text-sm font-semibold ${consensusVersusCurrent.color}`}>{consensusVersusCurrent.text}</p>
+              <p className={`text-sm font-semibold ${preliminary ? 'text-muted' : consensusVersusCurrent.color}`}>{consensusVersusCurrent.text}</p>
               <p className="text-xs text-gray-600 mt-1">
                 {[
                   consensus.mean === null ? 'Median target' : 'Mean target',
