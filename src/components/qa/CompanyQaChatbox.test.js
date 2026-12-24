@@ -115,6 +115,6 @@ test('keeps the conversation across tabs, resets it for a different ticker and s
   rerender(<CompanyQaChatbox inline companyData={{ ...companyData, ticker: 'NEXT' }} />);
   expect(screen.queryByText('Grounded · 1 source')).not.toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Why did revenue increase?' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Q&A is temporarily unavailable.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('An answer is unavailable right now. Please try again later.');
   expect(screen.queryByRole('list', { name: 'Citations' })).not.toBeInTheDocument();
 });

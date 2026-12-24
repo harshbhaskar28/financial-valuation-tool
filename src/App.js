@@ -34,6 +34,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('search');
   const [ticker, setTicker] = useState('');
   const [companyData, setCompanyData] = useState(null);
+  const [verdictChatSlot, setVerdictChatSlot] = useState(null);
   const [isDemoData, setIsDemoData] = useState(false);
   const [dataWarnings, setDataWarnings] = useState([]);
   const [notification, setNotification] = useState(null);
@@ -208,6 +209,7 @@ export default function App() {
                   dcfAvailable={dcfAvailable} dcfAssumptions={dcfAssumptions} comps={comps}
                   historicalBands={historicalBands} onTabChange={navigate} isDemoData={isDemoData}
                   assumptionsSource={aiAssumptionsStatus.source} editedAssumptions={editedAssumptions}
+                  chatSlotRef={setVerdictChatSlot}
                 />
               )}
             </CompanySearchTab>
@@ -271,7 +273,8 @@ export default function App() {
             dcfAvailable={dcfAvailable}
             comps={comps}
             isDemoData={isDemoData}
-            inline={activeTab === 'search'}
+            inline={isOverview}
+            inlineTarget={verdictChatSlot}
             disabled={loading}
           />
         </main>
