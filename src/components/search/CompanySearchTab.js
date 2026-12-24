@@ -8,7 +8,7 @@ export default function CompanySearchTab({ ticker, onTickerChange, onSearch, com
     : hasWarnings ? 'Data Loaded with Notes' : isDemoData ? 'Demo Financials Loaded' : '✓ Data Loaded Successfully';
 
   return (
-    <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+    <div className="bg-white rounded-xl shadow-md p-4 sm:p-6 border border-gray-200">
       <h2 className="text-xl font-semibold mb-4">Search Public Company</h2>
       <form className="flex flex-col gap-4 mb-6 sm:flex-row" onSubmit={(event) => { event.preventDefault(); onSearch(ticker); }}>
         <input
@@ -81,30 +81,30 @@ export default function CompanySearchTab({ ticker, onTickerChange, onSearch, com
               {dataWarnings.map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
           )}
-          <div className="mt-2 grid grid-cols-2 gap-4 text-sm">
+          <div className="mt-2 grid grid-cols-2 gap-4 text-sm [&>div>span]:block sm:[&>div>span]:inline">
             <div>
               <span className="text-gray-600">Company:</span>
-              <span className="ml-2 font-semibold">{companyData.name} ({companyData.ticker})</span>
+              <span className="sm:ml-2 font-semibold">{companyData.name} ({companyData.ticker})</span>
             </div>
             <div>
               <span className="text-gray-600">Industry:</span>
-              <span className="ml-2 font-semibold">{companyData.industry}</span>
+              <span className="sm:ml-2 font-semibold">{companyData.industry}</span>
             </div>
             <div>
               <span className="text-gray-600">Current Price:</span>
-              <span className="ml-2 font-semibold">{formatSignedCurrency(companyData.currentPrice, 2, companyData.quoteCurrency)}</span>
+              <span className="sm:ml-2 font-semibold">{formatSignedCurrency(companyData.currentPrice, 2, companyData.quoteCurrency)}</span>
             </div>
             <div>
               <span className="text-gray-600">Shares Outstanding:</span>
-              <span className="ml-2 font-semibold">{Number.isFinite(companyData.sharesOutstanding) ? `${formatSignedCurrency(companyData.sharesOutstanding, 1, null)}M` : '—'}</span>
+              <span className="sm:ml-2 font-semibold">{Number.isFinite(companyData.sharesOutstanding) ? `${formatSignedCurrency(companyData.sharesOutstanding, 1, null)}M` : '—'}</span>
             </div>
             <div>
               <span className="text-gray-600">Market Cap:</span>
-              <span className="ml-2 font-semibold">{Number.isFinite(companyData.marketCap) ? `${formatSignedCurrency(companyData.marketCap, 0, companyData.quoteCurrency)}M` : '—'}</span>
+              <span className="sm:ml-2 font-semibold">{Number.isFinite(companyData.marketCap) ? `${formatSignedCurrency(companyData.marketCap, 0, companyData.quoteCurrency)}M` : '—'}</span>
             </div>
             <div>
               <span className="text-gray-600">Years of Data:</span>
-              <span className="ml-2 font-semibold">{companyData.financials.length}</span>
+              <span className="sm:ml-2 font-semibold">{companyData.financials.length}</span>
             </div>
           </div>
           <p className="text-sm mt-3">
