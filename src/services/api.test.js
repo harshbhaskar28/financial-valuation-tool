@@ -238,6 +238,33 @@ test('uses the unified endpoint, converts units without filling gaps, and retain
   });
 });
 
+test('normalizes bank financials in the annual summary and full statements', async () => {
+  const period = {
+    date: '2025-12-31', period: 'FY',
+    incomeStatement: { netInterestIncome: 120e6, noninterestIncome: 10e6, noninterestExpense: 60e6,
+      provisionForCreditLosses: 0, netIncomeToCommon: 45e6 },
+    balanceSheet: { totalEquity: 600e6, totalAssets: 6300e6, goodwill: 15e6, intangibleAssets: 4e6,
+      deposits: 5000e6, preferredStock: 25e6, intangibleAssetsEstimated: true }
+  };
+  global.fetch.mockResolvedValueOnce(mockResponse({
+    profile: { industry: 'Banks—Regional', sector: 'Financial Services' },
+    quote: { beta: 1.3 },
+    financials: {
+      currency: 'USD', annual: [period], quarterly: [],
+      ltm: { ...period, date: '2026-03-31', period: 'LTM', balanceSheet: { ...period.balanceSheet, intangibleAssets: null } }
+    }
+  }));
+  const { data } = await fetchCompanyFinancials('USB');
+  const income = { netInterestIncome: 120, noninterestIncome: 10, noninterestExpense: 60,
+    provisionForCreditLosses: 0, netIncomeToCommon: 45 };
+  const balance = { totalEquity: 600, totalAssets: 6300, goodwill: 15, intangibleAssets: 4,
+    deposits: 5000, preferredStock: 25, intangibleAssetsEstimated: true };
+  expect(data.beta).toBe(1.3);
+  expect(data.financials[0]).toMatchObject({ ...income, ...balance });
+  expect(data.statements.annual[0]).toMatchObject({ incomeStatement: income, balanceSheet: balance });
+  expect(data.statements.ltm).toMatchObject({ incomeStatement: income, balanceSheet: { ...balance, intangibleAssets: null } });
+});
+
 test('treats negative unified CapEx as an outflow in the DCF summary and preserves zero and missing values', async () => {
   const period = (year, capitalExpenditure) => ({
     date: `${year}-12-31`, period: 'FY', cashFlow: { capitalExpenditure }

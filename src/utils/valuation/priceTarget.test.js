@@ -28,3 +28,19 @@ test('returns no target or comparisons without estimates', () => {
     target: null, consensusTarget: null, upsideVsCurrent: null, upsideVsConsensus: null, consensusUpside: null
   });
 });
+
+test('weights named bank methods and optional peer P/E but not industrial methods', () => {
+  const rows = [
+    row('bank-intrinsic', 80), row('bank-ptbv', 100), row('bank-pe', 120),
+    row('dcf', 700), row('historical', 800), row('secondary', 900), row('market', 1000)
+  ];
+  const noPeers = buildPriceTarget({ rows, isBank: true });
+  expect(noPeers.target).toBe(100);
+  expect(noPeers.groups.map(({ label }) => label)).toEqual(['Excess Return Model', 'P/TBV vs. ROTCE', 'P/E Multiple']);
+  const withPeers = buildPriceTarget({ rows: [...rows, row('comps', 140)], isBank: true });
+  expect(withPeers.target).toBe(110);
+  expect(withPeers.groups[3]).toMatchObject({ label: 'Relative valuation (comps)', value: 140, weight: 25 });
+  const unusablePeers = buildPriceTarget({ isBank: true, includeComps: true });
+  expect(unusablePeers.target).toBeNull();
+  expect(unusablePeers.groups[3]).toMatchObject({ id: 'comps', weight: 0 });
+});

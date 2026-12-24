@@ -1,4 +1,5 @@
 import { calculateMean, priceUpside } from './comps';
+import { BANK_METHODS } from './footballField';
 
 export const METHOD_GROUPS = [
   { id: 'dcf', label: 'Discounted cash flow', categories: ['dcf'] },
@@ -7,8 +8,13 @@ export const METHOD_GROUPS = [
 ];
 
 // Each group counts once, so the five comps multiples cannot outvote the two DCF methods.
-export const buildPriceTarget = ({ rows = [], currentPrice = null, consensus = null } = {}) => {
-  const groups = METHOD_GROUPS.map(({ id, label, categories }) => {
+export const buildPriceTarget = ({ rows = [], currentPrice = null, consensus = null, isBank = false,
+  includeComps = rows.some(({ category }) => category === 'comps') } = {}) => {
+  const methodGroups = isBank ? [
+    ...BANK_METHODS.map(({ category, label }) => ({ id: category, label, categories: [category] })),
+    ...(includeComps ? [METHOD_GROUPS[1]] : [])
+  ] : METHOD_GROUPS;
+  const groups = methodGroups.map(({ id, label, categories }) => {
     const mids = rows.filter(({ category }) => categories.includes(category)).map(({ mid }) => mid);
     return { id, label, value: calculateMean(mids), methodCount: mids.length };
   });

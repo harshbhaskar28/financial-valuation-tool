@@ -1,17 +1,24 @@
 import { MULTIPLE_LABELS, priceUpside } from './comps';
 
+export const BANK_METHODS = [
+  { key: 'excessReturn', category: 'bank-intrinsic', label: 'Excess Return Model', color: '#166534' },
+  { key: 'pTbv', category: 'bank-ptbv', label: 'P/TBV vs. ROTCE', color: '#7c3aed' },
+  { key: 'pe', category: 'bank-pe', label: 'P/E Multiple', color: '#b45309' }
+];
+
 export const FOOTBALL_FIELD_CATEGORIES = {
   dcf: { label: 'DCF', color: '#2563eb' },
   comps: { label: 'Trading comps', color: '#0f766e' },
   historical: { label: 'Historical multiples', color: '#7c3aed' },
   secondary: { label: 'EPV / DDM', color: '#b45309' },
-  market: { label: 'Market reference', color: '#64748b' }
+  market: { label: 'Market reference', color: '#64748b' },
+  ...Object.fromEntries(BANK_METHODS.map(({ category, label, color }) => [category, { label, color }]))
 };
 
 const pointBand = (price) => ({ low: price, mid: price, high: price });
 const positive = (value) => Number.isFinite(value) && value > 0;
 
-export const buildFootballFieldData = ({ companyData, dcfResults, compsImplied, historicalMultiples, epv, ddm }) => {
+export const buildFootballFieldData = ({ companyData, dcfResults, compsImplied, historicalMultiples, epv, ddm, bankValuation }) => {
   const { currentPrice: price, fiftyTwoWeekLow, fiftyTwoWeekHigh } = companyData || {};
   const currentPrice = positive(price) ? price : null;
   const rows = [];
@@ -29,6 +36,7 @@ export const buildFootballFieldData = ({ companyData, dcfResults, compsImplied, 
   add('historical-pe', 'Historical P/E', 'historical', historicalMultiples?.pe);
   add('epv', 'Earnings Power Value', 'secondary', epv);
   add('ddm', 'Dividend Discount Model', 'secondary', ddm);
+  BANK_METHODS.forEach(({ key, category, label }) => add(category, label, category, bankValuation?.[key]));
   add('market-52-week', '52-Week Range', 'market', { low: fiftyTwoWeekLow, high: fiftyTwoWeekHigh });
 
   const prices = rows.flatMap(({ low, high }) => [low, high]);

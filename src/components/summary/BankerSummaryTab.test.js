@@ -61,3 +61,15 @@ test('shows explicit empty state without requesting commentary or rendering empt
   expect(screen.getByRole('button', { name: 'Refresh Commentary' })).toBeDisabled();
   expect(global.fetch).not.toHaveBeenCalled();
 });
+
+test('filters reported bank drivers without requesting industrial filing commentary', () => {
+  const bank = { ...company, industry: 'Banks—Regional' };
+  render(<BankerSummaryTab companyData={bank} />);
+  const filters = screen.getByRole('group', { name: 'Filter drivers' });
+  fireEvent.click(within(filters).getByRole('button', { name: 'Capital & Returns' }));
+  expect(screen.getByRole('heading', { name: 'Capital & Returns' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Net Interest Income' })).not.toBeInTheDocument();
+  const pnl = screen.getByRole('table', { name: 'P&L Summary (Down to EBITDA)' });
+  expect(within(pnl).queryByRole('button', { name: 'Revenue' })).not.toBeInTheDocument();
+  expect(global.fetch).not.toHaveBeenCalled();
+});

@@ -1,6 +1,7 @@
 import { balanceSheetInputs } from '../../services/statements';
 import { periodLabel, priorLtm, yearEarlier } from '../../components/financials/periods';
 import { formatNullablePercent, formatSignedCurrency } from '../formatters';
+import { computeBankMetrics, isBankCompany } from '../valuation/bankValuation';
 import { computeCagr, computeCommonSize, computeYoYGrowth } from './ratios';
 
 export const DRIVER_CATEGORIES = {
@@ -10,6 +11,13 @@ export const DRIVER_CATEGORIES = {
   capexAndFcf: 'CapEx & FCF'
 };
 export const DRIVER_CALLOUTS = { revenue: 1, costAndMargin: 2, workingCapital: 3, capexAndFcf: 4 };
+
+const BANK_DRIVER_CATEGORIES = {
+  nii: 'Net Interest Income',
+  creditQuality: 'Credit Quality & Provisions',
+  efficiency: 'Operating Efficiency',
+  capital: 'Capital & Returns'
+};
 
 const difference = (current, prior) =>
   Number.isFinite(current) && Number.isFinite(prior) ? current - prior : null;
@@ -130,7 +138,102 @@ export function reconcileWorkingCapital(latest, currency) {
   return { reconciliation, driverDetails };
 }
 
+function bankDriverInputs(company, periods) {
+  const statements = { annual: [], quarterly: [], ...company.statements };
+  const selected = (periods ?? [statements.ltm ?? statements.annual[statements.annual.length - 1]]).filter(Boolean);
+  const period = selected[selected.length - 1];
+  const priorPeriod = period && comparablePeriod(period, statements);
+  const latest = computeBankMetrics(company, period);
+  const prior = priorPeriod ? computeBankMetrics(company, priorPeriod) : null;
+  const currency = statements.currency ?? company.currency ?? null;
+  const amount = (value) => `${formatSignedCurrency(value, 1, currency)}M`;
+  return {
+    period, priorPeriod, latest, amount, perShare: (value) => formatSignedCurrency(value, 2, currency),
+    niiGrowth: computeYoYGrowth(latest.nii, prior?.nii),
+    provisionGrowth: computeYoYGrowth(latest.provisionForCreditLosses, prior?.provisionForCreditLosses),
+    efficiencyChange: bps(latest.efficiencyRatio, prior?.efficiencyRatio),
+    efficiencyWorsened: difference(latest.efficiencyRatio, prior?.efficiencyRatio) > 1,
+    niiShare: computeCommonSize(latest.nii, latest.totalBankRevenue)
+  };
+}
+
+const metricText = (value, text) => Number.isFinite(value) ? text() : null;
+const metricSentence = (parts) => parts.some(Boolean) ? `${parts.filter(Boolean).join('; ')}.` : null;
+
+function buildBankDriverCommentary(company, periods) {
+  const { period, priorPeriod, latest, amount, perShare, niiGrowth, provisionGrowth,
+    efficiencyChange, efficiencyWorsened, niiShare } = bankDriverInputs(company, periods);
+  const { nii, provisionForCreditLosses, provisionToNii, noninterestExpense, efficiencyRatio,
+    tceRatio, rotce, tbvPerShare, tbvEstimated } = latest;
+  const source = { sourceType: 'financials', sourceLabel: company.statements?.source === 'demo'
+    ? 'Illustrative Demo Data' : 'Reported Financials' };
+  const category = (key, metricBadge, impact, parts) => {
+    const text = metricSentence(parts);
+    return {
+      title: BANK_DRIVER_CATEGORIES[key], calloutNumber: Object.keys(BANK_DRIVER_CATEGORIES).indexOf(key) + 1,
+      metricBadge, impact, summary: '', bullets: text ? [{ text, ...source }] : []
+    };
+  };
+  const capitalPressure = (Number.isFinite(tceRatio) && tceRatio < 7)
+    || (period?.period !== 'Q' && Number.isFinite(rotce) && rotce < 10);
+  const categories = {
+    nii: category('nii', growthLabel(niiGrowth), impactFor(niiGrowth), [
+      metricText(nii, () => `Net interest income was ${amount(nii)}`),
+      metricText(niiGrowth, () => `${growthLabel(niiGrowth)} YoY`),
+      metricText(niiShare, () => `${formatNullablePercent(niiShare)} of bank revenue`)
+    ]),
+    creditQuality: category('creditQuality', formatNullablePercent(provisionToNii),
+      provisionGrowth > 10 || provisionToNii > 15 ? 'negative' : 'neutral', [
+        metricText(provisionForCreditLosses, () => `Credit loss provisions were ${amount(provisionForCreditLosses)}`),
+        metricText(provisionGrowth, () => `${growthLabel(provisionGrowth)} YoY`),
+        metricText(provisionToNii, () => `${formatNullablePercent(provisionToNii)} of NII`)
+      ]),
+    efficiency: category('efficiency', formatNullablePercent(efficiencyRatio),
+      efficiencyWorsened || efficiencyRatio > 65 ? 'negative' : 'neutral', [
+        metricText(efficiencyRatio, () => `Efficiency ratio was ${formatNullablePercent(efficiencyRatio)}`),
+        metricText(efficiencyChange, () => `${formatBps(efficiencyChange)} YoY`),
+        metricText(noninterestExpense, () => `noninterest expense was ${amount(noninterestExpense)}`)
+      ]),
+    capital: category('capital', formatNullablePercent(tceRatio), capitalPressure ? 'negative' : 'neutral', [
+      metricText(rotce, () => `${tbvEstimated ? 'Estimated ROTCE' : 'ROTCE'} was ${formatNullablePercent(rotce)}`),
+      metricText(tbvPerShare, () => `${tbvEstimated ? 'estimated ' : ''}TBV/share was ${perShare(tbvPerShare)}`),
+      metricText(tceRatio, () => `${tbvEstimated ? 'estimated ' : ''}TCE / tangible assets was ${formatNullablePercent(tceRatio)}`)
+    ])
+  };
+  const hasData = Object.values(categories).some(({ bullets }) => bullets.length);
+  return {
+    source: 'fallback',
+    headline: period ? `${periodLabel(period)}${priorPeriod ? ` vs. ${periodLabel(priorPeriod)}` : ' · No comparable prior-year period'}`
+      : hasData ? 'Latest bank financials' : 'No bank financial statements are available.',
+    categories,
+    sources: hasData ? [source] : []
+  };
+}
+
+export function buildBankThesisRisks(company, periods) {
+  if (!isBankCompany(company)) return [];
+  const { latest, amount, niiGrowth, provisionGrowth, efficiencyChange, niiShare } = bankDriverInputs(company, periods);
+  const { nii, provisionForCreditLosses, provisionToNii, efficiencyRatio, tceRatio, rotce, tbvEstimated } = latest;
+  const niiEvidence = [metricText(nii, () => `NII was ${amount(nii)}`),
+    metricText(niiShare, () => `${formatNullablePercent(niiShare)} of revenue`),
+    metricText(niiGrowth, () => `${growthLabel(niiGrowth)} YoY`)].filter(Boolean).join(', ');
+  const provisions = [metricText(provisionForCreditLosses, () => `Provisions were ${amount(provisionForCreditLosses)}`),
+    metricText(provisionToNii, () => `${formatNullablePercent(provisionToNii)} of NII`),
+    metricText(provisionGrowth, () => `${growthLabel(provisionGrowth)} YoY`)].filter(Boolean).join(', ');
+  const capital = [metricText(tceRatio, () => `${formatNullablePercent(tceRatio)} TCE / tangible assets`),
+    metricText(rotce, () => `${formatNullablePercent(rotce)} ROTCE`)].filter(Boolean).join(' and ');
+  return [
+    niiEvidence ? `Rate sensitivity: ${niiEvidence}; higher funding costs or lower asset yields could compress it.`
+      : 'Rate sensitivity: NII was unavailable for this period, so reliance on the interest spread could not be measured.',
+    provisions ? `Credit quality: ${provisions}; further credit deterioration could raise provisions and reduce earnings.`
+      : 'Credit quality: Credit loss provisions were unavailable for this period, limiting assessment of credit costs.',
+    metricText(efficiencyRatio, () => `Expense discipline: Efficiency was ${formatNullablePercent(efficiencyRatio)}${Number.isFinite(efficiencyChange) ? ` (${formatBps(efficiencyChange)} YoY)` : ''}; costs rising faster than revenue would erode returns.`),
+    capital ? `Capital & returns: ${tbvEstimated ? 'Estimated ' : ''}${capital}; losses could weaken the capital buffer and investment returns.` : null
+  ].filter(Boolean);
+}
+
 export function buildFallbackDriverCommentary(company, periods) {
+  if (isBankCompany(company)) return buildBankDriverCommentary(company, periods);
   const { latest, prior, yoy, cagr } = buildPnlFcfSummary(periods, company.statements);
   const demo = company.statements?.source === 'demo';
   const attribution = { sourceType: 'financials', sourceLabel: demo ? 'Illustrative Demo Data' : 'Reported Financials' };
@@ -214,7 +317,7 @@ export function normalizeDriverCommentary(payload, fallback) {
   const categories = { ...fallback.categories };
   let hasBackend = false;
   let hasFallback = false;
-  for (const key of Object.keys(DRIVER_CATEGORIES)) {
+  for (const [key, fallbackCategory] of Object.entries(fallback.categories)) {
     const category = result?.categories?.[key];
     const bullets = Array.isArray(category?.bullets) ? category.bullets.flatMap((item) => {
       const text = cleanText(item?.text);
@@ -226,10 +329,10 @@ export function normalizeDriverCommentary(payload, fallback) {
     }
     hasBackend = true;
     categories[key] = {
-      title: cleanText(category.title) || DRIVER_CATEGORIES[key],
-      calloutNumber: DRIVER_CALLOUTS[key],
-      metricBadge: cleanText(category.metricBadge) || fallback.categories[key].metricBadge,
-      impact: ['positive', 'negative', 'neutral'].includes(category.impact) ? category.impact : fallback.categories[key].impact,
+      title: cleanText(category.title) || fallbackCategory.title,
+      calloutNumber: fallbackCategory.calloutNumber,
+      metricBadge: cleanText(category.metricBadge) || fallbackCategory.metricBadge,
+      impact: ['positive', 'negative', 'neutral'].includes(category.impact) ? category.impact : fallbackCategory.impact,
       summary: cleanText(category.summary),
       bullets
     };

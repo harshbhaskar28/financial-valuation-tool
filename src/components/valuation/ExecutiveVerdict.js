@@ -1,7 +1,8 @@
 import React from 'react';
 import { ArrowRight, Calculator, ChartNoAxesCombined, DollarSign, FileSpreadsheet, FileText, Table2 } from 'lucide-react';
-import { buildFallbackDriverCommentary } from '../../utils/financials/driverSummary';
-import { formatMultiple, formatNullablePercent, hasCurrencyMismatch } from '../../utils/formatters';
+import { buildBankThesisRisks, buildFallbackDriverCommentary } from '../../utils/financials/driverSummary';
+import { formatMultiple, formatNullablePercent, formatSignedCurrency, hasCurrencyMismatch } from '../../utils/formatters';
+import { computeBankMetrics, isBankCompany } from '../../utils/valuation/bankValuation';
 import { buildPriceTarget } from '../../utils/valuation/priceTarget';
 import AiMemoPanel from '../financials/AiMemoPanel';
 import PriceTargetCard from './PriceTargetCard';
@@ -23,14 +24,16 @@ export default function ExecutiveVerdict({
 }) {
   const mismatch = hasCurrencyMismatch(company);
   const consensus = company.consensus ?? null;
-  const { priceTarget, effectiveDcfAssumptions } = mismatch || loading
-    ? { priceTarget: buildPriceTarget({ currentPrice: company.currentPrice, consensus }) }
+  const isBank = isBankCompany(company);
+  const { priceTarget, effectiveDcfAssumptions, bankMetrics } = mismatch || loading
+    ? { priceTarget: buildPriceTarget({ currentPrice: company.currentPrice, consensus, isBank, includeComps: comps.length > 0 }),
+      bankMetrics: isBank ? computeBankMetrics(company) : null }
     : buildValuationSummary({ companyData: company, dcfAvailable, dcfAssumptions, comps, historicalBands });
   const activeGroups = priceTarget.groups.filter(({ methodCount }) => methodCount > 0);
   const dcfActive = activeGroups.some(({ id }) => id === 'dcf');
   const compsActive = activeGroups.some(({ id }) => id === 'comps');
   const usesModelAssumptions = dcfActive || activeGroups.some(({ id }) => id === 'secondary');
-  const baseline = usesModelAssumptions && assumptionsSource !== 'ai' && !editedAssumptions;
+  const baseline = !isBank && usesModelAssumptions && assumptionsSource !== 'ai' && !editedAssumptions;
   const hasDemoPeers = comps.some(({ isDemo }) => isDemo === true);
   const preliminary = priceTarget.target !== null && (baseline || isDemoData || hasDemoPeers);
   const dcfBasis = editedAssumptions ? 'Customized assumptions' : baseline ? 'Baseline assumptions' : 'AI-assisted assumptions';
@@ -39,6 +42,7 @@ export default function ExecutiveVerdict({
   const drivers = buildFallbackDriverCommentary(company, periods);
   const observations = Object.values(drivers.categories).filter(({ bullets }) => bullets.length);
   const risks = analyst.memo?.memo.risks ?? [];
+  const bankRisks = !risks.length && isBank ? buildBankThesisRisks(company, periods) : [];
   const riskSignals = Object.entries(drivers.categories).filter(([, { impact, bullets }]) => impact === 'negative' && bullets.length);
 
   return (
@@ -54,14 +58,24 @@ export default function ExecutiveVerdict({
           compact preliminary={preliminary} pending={loading && !mismatch}
           priceTarget={priceTarget} consensus={consensus}
           currentPrice={company.currentPrice} currency={company.quoteCurrency}
-          unavailableReason={mismatch ? 'The model cannot compare prices when the reporting and quote currencies differ.' : undefined}
+          unavailableReason={mismatch ? 'The model cannot compare prices when the reporting and quote currencies differ.'
+            : isBank ? 'A model-implied value needs at least one valid bank valuation estimate.' : undefined}
         >
           {!loading && (
             <div className="mt-4 rounded-lg border border-line bg-gray-50 p-3 sm:p-4">
               <h3 className="text-xs font-bold uppercase tracking-wide text-ink">Model Basis &amp; Support</h3>
               <div className="mt-2 grid gap-3 text-sm text-muted sm:grid-cols-2">
                 <div>
-                  {dcfActive ? (
+                  {isBank ? (
+                    <>
+                      <p><span className="inline-block rounded-md bg-forest-soft px-2 py-0.5 text-xs font-bold text-forest">Bank Valuation Framework</span></p>
+                      <p className="mt-1.5 tabular-nums">
+                        ROTCE {formatNullablePercent(bankMetrics.rotce)} · TBV/sh {formatSignedCurrency(bankMetrics.tbvPerShare, 2, company.currency ?? company.statements.currency)}
+                        {bankMetrics.tbvEstimated && Number.isFinite(bankMetrics.tbvPerShare) ? ' (est.)' : ''} · Cost of Equity {formatNullablePercent(bankMetrics.costOfEquity)}
+                      </p>
+                      <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline" onClick={() => onTabChange('valuation')}>Inspect bank model <ArrowRight size={13} aria-hidden="true" /></button>
+                    </>
+                  ) : dcfActive ? (
                     <>
                       <p><span className={`inline-block rounded-md px-2 py-0.5 text-xs font-bold ${baseline ? 'bg-amber-100 text-amber-900' : 'bg-forest-soft text-forest'}`}>{dcfBasis}</span></p>
                       <p className="mt-1.5 tabular-nums">
@@ -113,6 +127,13 @@ export default function ExecutiveVerdict({
                 {risks.map((risk, index) => <li key={index}>{risk}</li>)}
               </ul>
             </>
+          ) : isBank ? (
+            <>
+              <p className="mt-1 text-sm text-muted">From reported bank financials. Generate a memo below for a broader review.</p>
+              <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-muted">
+                {bankRisks.map((risk) => <li key={risk}>{risk}</li>)}
+              </ul>
+            </>
           ) : (
             <>
               {riskSignals.length > 0 && (
@@ -138,8 +159,9 @@ export default function ExecutiveVerdict({
               onClick={() => onTabChange(id === 'exports' ? 'dcf' : id)} className="flex items-start gap-2.5 rounded-lg border border-line px-3 py-3 text-left transition-colors hover:border-forest-line hover:bg-forest-soft">
               <Icon size={17} className="mt-0.5 shrink-0 text-forest" aria-hidden="true" />
               <span className="flex-1">
-                <span id={`title-${id}`} className="block text-sm font-bold">{label}</span>
-                <span id={`detail-${id}`} className="mt-1 block text-xs text-muted">{description}</span>
+                <span id={`title-${id}`} className="block text-sm font-bold">{isBank && id === 'dcf' ? 'Bank Model' : label}</span>
+                <span id={`detail-${id}`} className="mt-1 block text-xs text-muted">{isBank && id === 'dcf'
+                  ? 'Unlevered DCF is replaced by Excess Return & P/TBV vs. ROTCE.' : description}</span>
               </span>
               <ArrowRight size={15} className="mt-0.5 shrink-0 text-forest" aria-hidden="true" />
             </button>

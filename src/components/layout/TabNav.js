@@ -10,7 +10,7 @@ const TABS = [
   { id: 'valuation', label: 'Football Field', icon: ChartNoAxesCombined, requiresCompany: true }
 ];
 
-export default function TabNav({ activeTab, hasCompany, onTabChange }) {
+export default function TabNav({ activeTab, hasCompany, isBank = false, onTabChange }) {
   return (
     <nav aria-label="Valuation views" className="workspace-card mb-5 overflow-x-auto">
       <div className="grid grid-cols-2 gap-1 p-1.5 md:flex">
@@ -28,7 +28,7 @@ export default function TabNav({ activeTab, hasCompany, onTabChange }) {
             }`}
           >
             <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-            {label}
+            {isBank && id === 'dcf' ? 'Bank Model' : label}
           </button>
         ))}
       </div>

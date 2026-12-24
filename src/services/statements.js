@@ -1,15 +1,20 @@
+const bankIncomeFields = [
+  'netInterestIncome', 'noninterestIncome', 'noninterestExpense', 'provisionForCreditLosses', 'netIncomeToCommon'
+];
+const bankBalanceFields = ['goodwill', 'intangibleAssets', 'deposits'];
+
 const fields = {
   incomeStatement: [
     'revenue', 'costOfRevenue', 'grossProfit', 'researchAndDevelopmentExpenses',
     'sellingGeneralAndAdministrativeExpenses', 'operatingExpenses', 'ebit', 'ebitda',
     'depreciationAndAmortization', 'interestExpense', 'incomeBeforeTax', 'incomeTaxExpense',
-    'netIncome', 'eps', 'dilutedShares'
+    'netIncome', 'eps', 'dilutedShares', ...bankIncomeFields
   ],
   balanceSheet: [
     'cashAndCashEquivalents', 'shortTermInvestments', 'accountsReceivable', 'inventory',
     'totalCurrentAssets', 'totalAssets', 'accountsPayable', 'shortTermDebt', 'longTermDebt',
     'totalDebt', 'totalCurrentLiabilities', 'totalLiabilities', 'preferredStock',
-    'minorityInterest', 'totalEquity'
+    'minorityInterest', 'totalEquity', ...bankBalanceFields
   ],
   cashFlow: [
     'operatingCashFlow', 'capitalExpenditure', 'freeCashFlow', 'depreciationAndAmortization',
@@ -35,6 +40,7 @@ const normalizePeriod = (period, parseNumber) => {
   result.missingStatements = sections.filter((section) =>
     period.missingStatements?.includes(section) ||
     fields[section].every((field) => result[section][field] === null));
+  if (period.balanceSheet?.intangibleAssetsEstimated === true) result.balanceSheet.intangibleAssetsEstimated = true;
   return result;
 };
 
@@ -108,6 +114,17 @@ export const latestBalanceSheetInputs = ({ annual, quarterly, ltm }) => {
   return balanceSheetInputs(latest);
 };
 
+export const bankStatementInputs = (period) => {
+  const income = period.missingStatements?.includes('incomeStatement') ? {} : period.incomeStatement;
+  const balance = period.missingStatements?.includes('balanceSheet') ? {} : period.balanceSheet;
+  const inputs = (keys, section) => Object.fromEntries(keys.map((key) => [key, section?.[key] ?? null]));
+  return {
+    ...inputs(['revenue', 'netIncome', ...bankIncomeFields], income),
+    ...inputs(['totalEquity', 'totalAssets', 'preferredStock', ...bankBalanceFields], balance),
+    ...(balance?.intangibleAssetsEstimated === true ? { intangibleAssetsEstimated: true } : {})
+  };
+};
+
 export const summarizeStatements = (annual, legacy = false) => annual.slice(-5).map((period) => {
   const { incomeStatement: income, cashFlow } = period;
   const balance = balanceSheetInputs(period);
@@ -115,6 +132,7 @@ export const summarizeStatements = (annual, legacy = false) => annual.slice(-5).
   const missing = legacy ? 0 : null;
   return {
     ...balance,
+    ...bankStatementInputs(period),
     year: Number(period.date?.slice(0, 4)),
     revenue: income.revenue ?? missing,
     cogs: income.costOfRevenue ?? missing,

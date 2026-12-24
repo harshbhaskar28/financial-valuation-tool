@@ -5,6 +5,7 @@ import { priceUpside } from '../../utils/valuation/comps';
 import { FOOTBALL_FIELD_CATEGORIES } from '../../utils/valuation/footballField';
 
 const CATEGORY_COLORS = { dcf: '#166534', comps: '#0F766E', historical: '#44403C', secondary: '#B45309', market: '#78716C' };
+const categoryColor = (category) => CATEGORY_COLORS[category] ?? FOOTBALL_FIELD_CATEGORIES[category].color;
 
 function RangeTooltip({ active, payload, currentPrice }) {
   const row = payload?.[0]?.payload;
@@ -51,7 +52,7 @@ export default function FootballFieldChart({ data }) {
             <Tooltip cursor={{ fill: '#F5F2EB' }} content={<RangeTooltip currentPrice={currentPrice} />} />
             <Bar dataKey="base" stackId="valuation" fill="transparent" isAnimationActive={false} />
             <Bar dataKey="range" stackId="valuation" barSize={13} minPointSize={3} isAnimationActive={false}>
-              {rows.map(({ id, category }) => <Cell key={id} fill={CATEGORY_COLORS[category]} />)}
+              {rows.map(({ id, category }) => <Cell key={id} fill={categoryColor(category)} />)}
             </Bar>
             {currentPrice !== null && <ReferenceLine x={currentPrice} stroke="#1C1917" strokeWidth={2} strokeDasharray="5 4" />}
           </BarChart>
@@ -60,7 +61,7 @@ export default function FootballFieldChart({ data }) {
       <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-gray-600 mt-2">
         {categories.map((category) => {
           const { label } = FOOTBALL_FIELD_CATEGORIES[category];
-          return <li key={category} className="flex items-center gap-2"><span aria-hidden="true" className="w-3 h-2 rounded-sm" style={{ backgroundColor: CATEGORY_COLORS[category] }} />{label}</li>;
+          return <li key={category} className="flex items-center gap-2"><span aria-hidden="true" className="w-3 h-2 rounded-sm" style={{ backgroundColor: categoryColor(category) }} />{label}</li>;
         })}
         {currentPrice !== null && <li className="flex items-center gap-2"><span aria-hidden="true" className="w-3 border-t-2 border-dashed border-ink" />Current price</li>}
       </ul>

@@ -11,11 +11,13 @@ import CompanyQaChatbox from './components/qa/CompanyQaChatbox';
 import CompanySearchTab from './components/search/CompanySearchTab';
 import TickerSearch from './components/search/TickerSearch';
 import BankerSummaryTab from './components/summary/BankerSummaryTab';
+import BankModelNotice from './components/valuation/BankModelNotice';
 import ExecutiveVerdict from './components/valuation/ExecutiveVerdict';
 import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
 import { hasCurrencyMismatch } from './utils/formatters';
+import { isBankCompany } from './utils/valuation/bankValuation';
 import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from './utils/valuation/dcf';
 
 const RECENT_TICKERS_KEY = 'valuation.recentTickers';
@@ -128,6 +130,7 @@ export default function App() {
   };
 
   const dcfAvailable = canModelDcf(companyData);
+  const isBank = isBankCompany(companyData);
   const isOverview = activeTab === 'search';
   const searchProps = { ticker, onTickerChange: setTicker, onSearch: searchCompany, loading: loading || loadingComparable, recentTickers };
   const editedAssumptions = Boolean(aiAssumptionsStatus.initialAssumptions &&
@@ -158,7 +161,7 @@ export default function App() {
           onExportCsv={dcfAvailable ? () => handleExport('CSV', () => exportValuationCsv(companyData, calculateDCF(companyData, dcfAssumptions))) : undefined}
           onExportExcel={() => handleExport('Excel', async () => {
             const { exportValuationExcel } = await import('./utils/export/excelExport');
-            await exportValuationExcel(getExportParams());
+            await exportValuationExcel({ ...getExportParams(), ...(isBank ? { historicalBands } : {}) });
           })}
           onExportPdf={() => handleExport('PDF', async () => {
             const { exportValuationPdf } = await import('./utils/export/pdfExport');
@@ -170,7 +173,7 @@ export default function App() {
             {isOverview && <TickerSearch compact {...searchProps} />}
           </CompanyContext>
         )}
-        {!isOverview && <TabNav activeTab={activeTab} hasCompany={Boolean(companyData)} onTabChange={navigate} />}
+        {!isOverview && <TabNav activeTab={activeTab} hasCompany={Boolean(companyData)} isBank={isBank} onTabChange={navigate} />}
         <main className="break-words">
           {notification && (
             <AlertBanner type={notification.type} onDismiss={() => setNotification(null)}>
@@ -236,13 +239,15 @@ export default function App() {
               loading={loading}
             />
           )}
-          {activeTab === 'dcf' && companyData && !dcfAvailable && (
+          {activeTab === 'dcf' && companyData && !dcfAvailable && (isBank ? (
+            <BankModelNotice companyData={companyData} historicalBands={historicalBands} onOpenValuation={() => navigate('valuation')} />
+          ) : (
             <AlertBanner type="info">
               {hasCurrencyMismatch(companyData)
                 ? `DCF is unavailable because the reporting currency (${companyData.currency}) differs from the quote currency (${companyData.quoteCurrency}).`
                 : 'Annual financials, share count, and a share price are required for this DCF view.'}
             </AlertBanner>
-          )}
+          ))}
           {activeTab === 'comps' && companyData && (
             <CompsTab
               companyData={companyData}
@@ -284,6 +289,7 @@ export default function App() {
 }
 
 function canModelDcf(company) {
+  if (isBankCompany(company)) return false;
   const latest = company?.financials[company.financials.length - 1];
   return latest?.revenue > 0 && company.sharesOutstanding > 0 && company.currentPrice > 0 && !hasCurrencyMismatch(company) &&
     [latest.grossProfit, latest.opex, latest.ebitda, latest.capex, latest.nwc, latest.depAmort].every(Number.isFinite);

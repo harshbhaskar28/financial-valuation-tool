@@ -2,6 +2,8 @@ import ExcelJS from 'exceljs';
 import { buildPnlFcfSummary, reconcileWorkingCapital } from '../financials/driverSummary';
 import { computeCagr } from '../financials/ratios';
 import { hasCurrencyMismatch } from '../formatters';
+import { isBankCompany } from '../valuation/bankValuation';
+import { buildBankValuationSummary } from '../valuation/bankValuationSummary';
 import { buildDefaultScenarios, calculateDCF } from '../valuation/dcf';
 import { buildDcfCommentary } from '../valuation/dcfCommentary';
 import {
@@ -117,7 +119,7 @@ function appendSheet(workbook, name, rows, {
   return sheet;
 }
 
-function buildCover(company, results, isDemoData, dataWarnings, asOf) {
+function buildCover(company, results, isDemoData, dataWarnings, asOf, bank) {
   const companyName = company.name ?? company.ticker ?? 'Company';
   const modelCurrency = company.currency ?? company.statements?.currency;
   const quoteCurrency = company.quoteCurrency ?? modelCurrency;
@@ -135,8 +137,11 @@ function buildCover(company, results, isDemoData, dataWarnings, asOf) {
     ['Executive Summary'],
     [`Current Price${quoteCurrency ? ` (${quoteCurrency})` : ''}`, numeric(company.currentPrice, financeFormat(quoteCurrency, CURRENCY))],
     [`Market Cap (${quoteCurrency ? `${quoteCurrency} ` : ''}M)`, numeric(company.marketCap, financeFormat(quoteCurrency, MONEY))],
-    ['Model-Implied Value', 'Exit Multiple', 'Perpetuity Growth'],
-    ...(results ? [
+    bank ? ['Model-Implied Value', 'Bank Valuation'] : ['Model-Implied Value', 'Exit Multiple', 'Perpetuity Growth'],
+    ...(bank ? [
+      ['Model-Implied Value per Share', sheetLink('Bank Valuation', `C${bank.totalRow}`, bank.target, price)],
+      ['Valuation Framework', 'Unlevered DCF is replaced by the Bank Valuation sheet.']
+    ] : results ? [
       ['Model-Implied Value per Share', ...['ExitMultiple', 'Perpetuity'].map((key, i) =>
         modelFormula(dcfRef(`${column(i + 1)}${PRICE_ROW}`), results[`npvPerShare${key}`], price))],
       mismatch ? ['Implied Upside / (Downside)', 'Not comparable: market quote and model currencies differ.'] : [
@@ -148,6 +153,66 @@ function buildCover(company, results, isDemoData, dataWarnings, asOf) {
     ['Shares Outstanding (M)', numeric(company.sharesOutstanding)],
     ...(dataWarnings.length ? [[], ['PARTIAL FINANCIAL STATEMENTS'], ...dataWarnings.map((warning) => [warning])] : [])
   ];
+}
+
+function appendBankWorkbook(workbook, company, comps, historicalBands, isDemoData, dataWarnings, asOf) {
+  const currency = company.currency ?? company.statements?.currency;
+  const money = financeFormat(currency, MONEY);
+  const price = financeFormat(currency, CURRENCY);
+  const { bankMetrics: metrics, priceTarget, data } = buildBankValuationSummary({ companyData: company, comps, historicalBands });
+  const { target } = priceTarget;
+  const basisNote = metrics.tbvEstimated && Number.isFinite(metrics.tangibleCommonEquity)
+    ? 'Tangible book inputs are estimated because deductions are missing, partial, or drawn from the prior fiscal year.'
+    : 'Financial amounts are in millions of reporting currency except per-share values and percentages.';
+  const bankRows = [
+    ['Bank Valuation'],
+    [basisNote],
+    [],
+    ['Bank Key Metrics'],
+    ['Net Interest Income (M)', numeric(metrics.nii, money)],
+    ['Noninterest Income (M)', numeric(metrics.noninterestIncome, money)],
+    ['Noninterest Expense (M)', numeric(metrics.noninterestExpense, money)],
+    ['Efficiency Ratio', numeric(rate(metrics.efficiencyRatio), PERCENT)],
+    ['Provision for Credit Losses (M)', numeric(metrics.provisionForCreditLosses, money)],
+    ['Net Income to Common (M)', numeric(metrics.netIncomeToCommon, money)],
+    ['Tangible Common Equity (M)', numeric(metrics.tangibleCommonEquity, money)],
+    ['TBV/share', numeric(metrics.tbvPerShare, price)],
+    ['ROTCE', numeric(rate(metrics.rotce), PERCENT)],
+    ['TCE / Tangible Assets', numeric(rate(metrics.tceRatio), PERCENT)],
+    ['Cost of Equity', numeric(rate(metrics.costOfEquity), PERCENT)],
+    [],
+    ['Bank Valuation Methods'],
+    ['Method', 'Low', 'Mid', 'High', 'Upside vs. Current Price']
+  ];
+  const firstRow = bankRows.length + 1;
+  const current = ref('Cover', '$B$7');
+  priceTarget.groups.forEach(({ id, label }) => {
+    const band = data.rows.find(({ category }) => category === id);
+    const index = bankRows.length + 1;
+    bankRows.push([
+      id === 'comps' ? 'Relative valuation (comps P/E)' : label,
+      ...['low', 'mid', 'high'].map((point) => numeric(band?.[point], price)),
+      formula(`IF(AND(ISNUMBER(C${index}),${current}>0),C${index}/${current}-1,"")`, rate(band?.upsideMid), PERCENT)
+    ]);
+  });
+  const totalRow = bankRows.length + 1;
+  const mids = `C${firstRow}:C${totalRow - 1}`;
+  bankRows.push(
+    ['Model-Implied Value', undefined, formula(`IF(COUNT(${mids}),AVERAGE(${mids}),"")`, target, price)],
+    [],
+    ['The model equally weights available midpoints. The default P/E midpoint is anchored to the current share price.']
+  );
+  const cover = buildCover(company, null, isDemoData, dataWarnings, asOf, { totalRow, target });
+  appendSheet(workbook, 'Cover', cover, {
+    title: true, span: 5, banners: [1, 6, 9, ...(dataWarnings.length ? [cover.length - dataWarnings.length] : [])],
+    totals: [10], notes: [4, 11], noteStart: 2
+  });
+  appendSheet(workbook, 'Bank Valuation', bankRows, {
+    banners: [1, 4, 17, 18], totals: [totalRow], notes: [2, bankRows.length]
+  });
+  const history = buildHistory(company.financials ?? [], null).slice(0, -2);
+  appendSheet(workbook, 'Historical Financials', history, { notes: [2] });
+  return workbook;
 }
 
 function buildHistory(financials, results) {
@@ -572,11 +637,12 @@ function buildFootballField(company, results, grids, compsSheet, hasPeers, curre
 
 export function buildValuationWorkbook({
   companyData = {}, dcfResults, comps = [], isDemoData = false, dataWarnings = [],
-  asOf = new Date(), scenarios, selectedCase = 'base'
+  asOf = new Date(), scenarios, selectedCase = 'base', historicalBands = {}
 } = {}) {
   const workbook = new ExcelJS.Workbook();
   workbook.created = asOf;
   workbook.calcProperties.fullCalcOnLoad = true;
+  if (isBankCompany(companyData)) return appendBankWorkbook(workbook, companyData, comps, historicalBands, isDemoData, dataWarnings, asOf);
   const financials = companyData.financials ?? [];
   const currency = companyData.currency ?? companyData.statements?.currency;
   const results = financials.length ? dcfResults : null;
