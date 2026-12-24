@@ -16,11 +16,13 @@ export function isBankCompany(company) {
     || (company?.financials ?? []).some((row) => Number.isFinite(row.netInterestIncome));
 }
 
+const hasBankBalance = (p) => p && !p.missingStatements?.includes('balanceSheet') && Number.isFinite(p.balanceSheet?.totalEquity);
+
 // Financial inputs are in millions, including share count. Rates and ratios are in percentage points.
 export function computeBankMetrics(company, period) {
   const annual = latestAnnual(company);
   const ltm = company?.statements?.ltm;
-  const selected = period ?? (ltm && (!annual || ltm.date >= annual.date) ? ltm : annual);
+  const selected = period ?? (hasBankBalance(ltm) && (!hasBankBalance(annual) || ltm.date >= annual.date) ? ltm : annual ?? ltm);
   const latest = selected ? bankStatementInputs(selected) : annualRow(company) ?? {};
   const reportedIntangibles = number(latest.intangibleAssets);
   const fallbackIntangibles = selected?.period === 'LTM' && annual && annual.date <= selected.date
