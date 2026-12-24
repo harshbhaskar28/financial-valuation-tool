@@ -22,7 +22,7 @@ function appendSheet(workbook, name, rows, widths) {
   XLSX.utils.book_append_sheet(workbook, sheet, name);
 }
 
-function buildSummary(company, assumptions, results, isDemoData) {
+function buildSummary(company, assumptions, results, isDemoData, dataWarnings) {
   return [
     ['VALUATION SUMMARY'],
     ['Company', company.name],
@@ -57,7 +57,8 @@ function buildSummary(company, assumptions, results, isDemoData) {
             : formula(upside, value, PERCENT);
         })
       ]
-    ] : [['DCF valuation unavailable']])
+    ] : [['DCF valuation unavailable']]),
+    ...(dataWarnings.length ? [[], ['PARTIAL FINANCIAL STATEMENTS'], ...dataWarnings.map((warning) => [warning])] : [])
   ];
 }
 
@@ -210,10 +211,10 @@ function buildComps(company, comps) {
   ];
 }
 
-export function buildValuationWorkbook({ companyData, dcfAssumptions, dcfResults, sensitivityData, comps = [], isDemoData = false }) {
+export function buildValuationWorkbook({ companyData, dcfAssumptions, dcfResults, sensitivityData, comps = [], isDemoData = false, dataWarnings = [] }) {
   const workbook = XLSX.utils.book_new();
   const financials = companyData.financials ?? [];
-  appendSheet(workbook, 'Summary', buildSummary(companyData, dcfAssumptions, dcfResults, isDemoData), [34, 26, 23]);
+  appendSheet(workbook, 'Summary', buildSummary(companyData, dcfAssumptions, dcfResults, isDemoData, dataWarnings), [34, 26, 23]);
   appendSheet(workbook, 'Historical Financials', buildHistory(financials), [26, 15, 15, 15, 15, 15, 15, 15, 15, 15, 16, 17, 22, 34]);
   appendSheet(workbook, 'DCF Model', buildDcf(financials, dcfAssumptions, dcfResults), [34, 19, 21, 15, 15, 15, 18]);
   appendSheet(workbook, 'Sensitivity', buildSensitivity(dcfAssumptions, dcfResults, sensitivityData), [32, 14, 14, 14, 14, 14]);

@@ -104,3 +104,11 @@ test('includes the target alone without peers and marks missing DCF data unavail
   expect(Sheets.Comps.G3.v).toBe('');
   expect(Sheets.Comps.G4).toBeUndefined();
 });
+
+test('includes each partial-statement warning in the workbook summary', () => {
+  const dataWarnings = ['Balance sheet data was unavailable.', 'Cash flow statement data was unavailable.'];
+  const { Sheets } = buildValuationWorkbook({ ...params, dataWarnings });
+  const text = XLSX.utils.sheet_to_csv(Sheets.Summary);
+  expect(text).toContain('PARTIAL FINANCIAL STATEMENTS');
+  dataWarnings.forEach((warning) => expect(text).toContain(warning));
+});

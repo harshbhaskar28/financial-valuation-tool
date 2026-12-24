@@ -70,3 +70,10 @@ test('keeps the report usable without a DCF and with an unavailable peer multipl
   expect(pdf).toContain('N/A');
   expect(pdf).not.toContain('Infinity');
 });
+
+test('includes each partial-statement warning in the PDF', () => {
+  const dataWarnings = ['Balance sheet data was unavailable.', 'Cash flow statement data was unavailable.'];
+  const pdf = buildValuationPdf({ ...params, dataWarnings }).output();
+  expect(pdf).toContain('Partial Financial Statements');
+  dataWarnings.forEach((warning) => expect(pdf).toContain(warning));
+});

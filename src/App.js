@@ -131,7 +131,7 @@ export default function App() {
 
   const dcfResults = calculateDCF(companyData, dcfAssumptions);
   const sensitivityData = generateSensitivity(dcfResults, dcfAssumptions);
-  const exportParams = { companyData, dcfAssumptions, dcfResults, sensitivityData, comps, aiInsight, isDemoData };
+  const exportParams = { companyData, dcfAssumptions, dcfResults, sensitivityData, comps, aiInsight, isDemoData, dataWarnings };
 
   const handleExport = async (format, download) => {
     try {

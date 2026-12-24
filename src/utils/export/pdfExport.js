@@ -64,7 +64,7 @@ function addFooters(doc, company, isDemoData) {
   }
 }
 
-export function buildValuationPdf({ companyData, dcfAssumptions, dcfResults, sensitivityData, comps = [], aiInsight = '', isDemoData = false }) {
+export function buildValuationPdf({ companyData, dcfAssumptions, dcfResults, sensitivityData, comps = [], aiInsight = '', isDemoData = false, dataWarnings = [] }) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
   doc.setProperties({ title: `${companyData.ticker} | Valuation Tear Sheet` });
   const height = doc.internal.pageSize.getHeight();
@@ -115,6 +115,11 @@ export function buildValuationPdf({ companyData, dcfAssumptions, dcfResults, sen
     });
     y += 12;
   };
+
+  if (dataWarnings.length > 0) {
+    section('Partial Financial Statements');
+    paragraph(dataWarnings.join('\n'));
+  }
 
   section('Executive Valuation Summary');
   if (dcfResults) {

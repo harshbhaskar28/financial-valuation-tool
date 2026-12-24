@@ -302,6 +302,13 @@ test('labels missing statements as partial and keeps their warnings visible on d
   expect(screen.getByRole('status')).toHaveTextContent('Balance sheet data was unavailable; working capital defaults to $0.');
   expect(screen.getByRole('status')).toHaveTextContent('Cash flow statement data was unavailable; CapEx and FCF default to $0.');
   expect(screen.queryByRole('button', { name: 'Dismiss notification' })).not.toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+  await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expect.objectContaining({
+    dataWarnings: [
+      'Balance sheet data was unavailable; working capital defaults to $0.',
+      'Cash flow statement data was unavailable; CapEx and FCF default to $0.'
+    ]
+  })));
 
   userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
   expect(screen.getByText('No valid valuation ranges are available for this company.')).toBeInTheDocument();
