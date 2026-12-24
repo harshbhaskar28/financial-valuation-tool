@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { buildDemoCompanyData, buildDemoCompData } from '../../services/api';
 import { calculateCompsSummary, calculateTargetCompsRow } from '../valuation/comps';
-import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from '../valuation/dcf';
+import { buildDefaultScenarios, calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from '../valuation/dcf';
 import { buildValuationWorkbook, exportValuationExcel } from './excelExport';
 
 const companyData = buildDemoCompanyData('ACME');
@@ -82,10 +82,35 @@ test('round-trips seven banker-formatted worksheets, cached values and live link
   expect(calculateDCF(companyData, { ...dcfAssumptions, terminalGrowth: growth }).tvPerpetuity).toBeCloseTo(dcfResults.tvExitMultiple);
   expect(model.getCell('C56').result).toBeCloseTo(dcfResults.tvPerpetuity / dcfResults.terminalProjection.ebitda);
   expect(rowWith(model, 'Model Approach Summary')).toBeDefined();
-  expect(rowWith(model, 'Operating Cases').getCell(2).value).toMatch(/Base.*\nBull.*\nBear/s);
+  const operatingCases = rowWith(model, 'Operating Cases').getCell(2).value;
+  expect(operatingCases).toMatch(/\nActive Case:.*\nIllustrative Upside:.*\nIllustrative Downside:/s);
+  expect(operatingCases).not.toContain('weight');
   expect(rowWith(model, 'Valuation Takeaway').getCell(2).value).toMatch(/model-implied value per share/);
+  expect(rowWith(model, 'Valuation Takeaway').getCell(2).value).toContain('Exit Multiple is the more aggressive terminal assumption');
   expect(rowWith(pnl, 'Numbered Forecast Commentary')).toBeDefined();
   expect([18, 19, 20, 21].map((number) => pnl.getRow(number).getCell(1).value[0])).toEqual(['1', '2', '3', '4']);
+  expect(rowWith(pnl, 'Historical Working Capital').getCell(2).value).toMatch(/rose by \$13.5M \(cash use\).*fell by \$19.8M \(cash source\).*operating NWC fell by \$6.3M \(cash source\)/);
+});
+
+test('uses supplied scenarios and probability weights without relabeling the active case as Base', () => {
+  const scenarios = buildDefaultScenarios(dcfAssumptions, companyData);
+  scenarios.bear.probability = 40;
+  scenarios.base.probability = 35;
+  const selectedResult = calculateDCF(companyData, scenarios.bear.assumptions);
+  const model = sheets({ scenarios, selectedCase: 'bear', dcfResults: selectedResult }).getWorksheet('DCF Model');
+  expect(rowWith(model, 'Operating Cases').getCell(2).value).toMatch(/Base · 35% weight.*\nBull · 25% weight.*\nBear \(active\) · 40% weight/s);
+  expect(rowWith(model, 'Valuation Takeaway').getCell(2).value).toMatch(/^Bear model-implied value/);
+  expect(model.getCell('B52').result).toBe(selectedResult.npvPerShareExitMultiple);
+});
+
+test('does not mix reported and unlevered FCF in growth or projected CAGR', () => {
+  const pnl = sheets().getWorksheet('P&L Summary');
+  expect(pnl.getCell('A16').value).toBe('% Growth');
+  expect(pnl.getCell('F16').result).toBeCloseTo(290 / 247 - 1);
+  expect(pnl.getCell('G16').value).toBeNull();
+  expect(pnl.getCell('H16').formula).toContain('H14/G14-1');
+  expect(pnl.getCell('H16').result).toBeCloseTo(dcfResults.fullProjections[1].fcf / dcfResults.fullProjections[0].fcf - 1);
+  expect(pnl.getCell('M14').formula).toContain('-G14,K14');
 });
 
 test('reconciles reported gross profit and keeps missing statement values blank', () => {

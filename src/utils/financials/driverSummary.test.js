@@ -31,20 +31,36 @@ test('uses previous quarter for the NWC movement but same quarter last year for 
     period('2023-03-31', 75, 10, 'Q'), period('2023-06-30', 80, 12, 'Q'),
     period('2024-03-31', 70, 20, 'Q'), period('2024-06-30', 100, 21, 'Q')
   ];
-  const { latest, prior, yoy } = buildPnlFcfSummary(quarterly);
+  const { latest, prior, yoy, cagr } = buildPnlFcfSummary(quarterly);
   expect(latest.changeInNwc).toBe(1);
   expect(prior.changeInNwc).toBe(2);
   expect(yoy).toMatchObject({ changeInNwc: -1, revenue: 25 });
+  expect(cagr.revenue).toBeNull();
+  const { categories } = buildFallbackDriverCommentary({ statements: { annual: [], quarterly, currency: 'USD' } }, quarterly);
+  expect(categories.workingCapital.bullets[1].text).toContain('Receivables: $20.0M → $21.0M');
+});
+
+test('reconciles trade NWC against total operating NWC and leaves unknown components unallocated', () => {
+  const annual = [period('2023-12-31', 100, 28), period('2024-12-31', 110, 21.7)];
+  Object.assign(annual[1].balanceSheet, { accountsReceivable: 46, inventory: 21.5, accountsPayable: 21 });
+  const workingCapital = () => buildFallbackDriverCommentary({
+    statements: { annual, quarterly: [], currency: 'USD' }
+  }, annual).categories.workingCapital;
+  expect(workingCapital().bullets[0].text).toMatch(/rose by \$13.5M \(cash use\).*fell by \$19.8M \(cash source\).*operating NWC fell by \$6.3M \(cash source\)/);
+  delete annual[1].balanceSheet.inventory;
+  expect(workingCapital().bullets[0].text).toBe('Operating NWC fell by $6.3M over the period.');
+  expect(workingCapital().bullets).toHaveLength(3);
 });
 
 test('compares annual plus LTM against a comparable trailing period, not the displayed fiscal year', () => {
   const quarterly = ['2022-12-31', '2023-03-31', '2023-06-30', '2023-09-30'].map((date) => period(date, 25, 10, 'Q'));
   const annual = [period('2023-12-31', 120, 14)];
   const ltm = period('2024-09-30', 125, 16, 'LTM');
-  const { latest, prior, yoy } = buildPnlFcfSummary([...annual, ltm], { annual, quarterly });
+  const { latest, prior, yoy, cagr } = buildPnlFcfSummary([...annual, ltm], { annual, quarterly });
   expect(prior.period).toMatchObject({ date: '2023-09-30', period: 'LTM' });
   expect(latest.changeInNwc).toBe(6);
   expect(yoy.revenue).toBe(25);
+  expect(cagr.revenue).toBeNull();
 });
 
 test('uses the year-ago quarterly balance sheet for LTM NWC even without comparable trailing flows', () => {

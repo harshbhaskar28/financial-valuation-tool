@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { buildPnlFcfSummary, reconcileWorkingCapital } from '../financials/driverSummary';
 import { computeCagr } from '../financials/ratios';
 import { hasCurrencyMismatch } from '../formatters';
 import { buildDefaultScenarios, calculateDCF } from '../valuation/dcf';
@@ -303,7 +304,7 @@ function buildDcf(financials, results, commentary, currency) {
 
 const PNL_LINES = [
   ['Revenue', 'B', 26, 'revenue'],
-  ['% Growth', 'growth'],
+  ['% Growth', 'growth', 'revenue'],
   ['Cost of Revenue', 'C', 27, 'cogs'],
   ['Gross Profit', 'D', 28, 'grossProfit'],
   ['% Margin', 'margin', 'grossProfit'],
@@ -312,13 +313,14 @@ const PNL_LINES = [
   ['% Margin', 'margin', 'ebitda'],
   ['Capital Expenditures', 'H', 35, 'capex'],
   ['Free Cash Flow', 'J', 38, 'fcf'],
-  ['% Margin', 'margin', 'fcf']
+  ['% Margin', 'margin', 'fcf'],
+  ['% Growth', 'growth', 'fcf']
 ];
 const pnlRow = (key) => PNL_LINES.findIndex((line) => line[3] === key) + 5;
 const historicalGrossProfit = ({ grossProfit, revenue, cogs }) => Number.isFinite(grossProfit) ? grossProfit
   : [revenue, cogs].every(Number.isFinite) ? revenue - cogs : null;
 
-function buildPnl(financials, results, commentary, currency) {
+function buildPnl(financials, results, commentary, currency, workingCapitalNote) {
   const forecast = results?.fullProjections ?? [];
   const periods = [...financials, ...forecast];
   const summary = [`P&L Summary (${currency ? `${currency} ` : ''}M)`];
@@ -342,7 +344,7 @@ function buildPnl(financials, results, commentary, currency) {
 
   return [
     ...summary,
-    ['Reported FCF for actuals; unlevered FCF for estimates. Historical operating expenses follow reported classifications.'],
+    ['Reported FCF for actuals; unlevered FCF for estimates. FCF growth and CAGRs compare only like-for-like periods. Historical operating expenses follow reported classifications.'],
     [],
     ['Fiscal Year', ...periods.map(({ year }, i) => sheetLink(i < lastActual ? 'Historical Financials' : 'DCF Model',
       i < lastActual ? `A${HISTORY_START + i}` : `${column(i - lastActual + 1)}${FORECAST_HEADER_ROW}`,
@@ -352,10 +354,12 @@ function buildPnl(financials, results, commentary, currency) {
         const col = column(i + 1);
         const revenue = `${col}${pnlRow('revenue')}`;
         if (historicalColumn === 'growth') {
-          if (!i) return undefined;
-          const previous = `${column(i)}${pnlRow('revenue')}`;
-          const cached = ratio(value(i, 'revenue'), value(i - 1, 'revenue'));
-          return formula(`IF(AND(ISNUMBER(${revenue}),ISNUMBER(${previous}),${previous}>0),${revenue}/${previous}-1,"")`,
+          if (!i || (forecastRow === 'fcf' && i === lastActual)) return undefined;
+          const row = pnlRow(forecastRow);
+          const current = `${col}${row}`;
+          const previous = `${column(i)}${row}`;
+          const cached = ratio(value(i, forecastRow), value(i - 1, forecastRow));
+          return formula(`IF(AND(ISNUMBER(${current}),ISNUMBER(${previous}),${previous}>0),${current}/${previous}-1,"")`,
             cached === null ? null : cached - 1, PERCENT);
         }
         if (historicalColumn === 'margin') {
@@ -372,12 +376,12 @@ function buildPnl(financials, results, commentary, currency) {
         }
         return sheetLink('Historical Financials', `${historicalColumn}${historyRow}`, value(i, metric), money);
       }),
-      ...(metric ? [cagr(0, lastActual - 1, metric), cagr(lastActual - 1, periods.length - 1, metric)] : [])
+      ...(metric ? [cagr(0, lastActual - 1, metric), cagr(metric === 'fcf' ? lastActual : lastActual - 1, periods.length - 1, metric)] : [])
     ]),
-    [],
     ['Numbered Forecast Commentary'],
     ...(commentary.forecastCommentary.length ? commentary.forecastCommentary.map(({ number, title, bullets }) =>
-      [`${number}. ${title}`, bullets.map((bullet) => `• ${bullet}`).join('\n')]) : [['Forecast commentary unavailable.']])
+      [`${number}. ${title}`, bullets.map((bullet) => `• ${bullet}`).join('\n')]) : [['Forecast commentary unavailable.']]),
+    ...(workingCapitalNote ? [['Historical Working Capital', workingCapitalNote]] : [])
   ];
 }
 
@@ -576,12 +580,21 @@ export function buildValuationWorkbook({
   const financials = companyData.financials ?? [];
   const currency = companyData.currency ?? companyData.statements?.currency;
   const results = financials.length ? dcfResults : null;
+  const illustrative = !scenarios && results ? buildDefaultScenarios(results.assumptions, companyData) : null;
   const commentary = buildDcfCommentary({
-    companyData, results, selectedCase, scenarios: scenarios ?? (results && selectedCase === 'base'
-      ? buildDefaultScenarios(results.assumptions, companyData) : {})
+    companyData, results,
+    ...(illustrative ? {
+      selectedCase: 'active', caseLabels: { active: 'Active Case', bull: 'Illustrative Upside', bear: 'Illustrative Downside' },
+      scenarios: { bull: { assumptions: illustrative.bull.assumptions }, bear: { assumptions: illustrative.bear.assumptions } }
+    } : { scenarios, selectedCase })
   });
   const cover = buildCover(companyData, results, isDemoData, dataWarnings, asOf);
-  const pnl = buildPnl(financials, results, commentary, currency);
+  const annual = companyData.statements?.annual ?? [];
+  const { latest } = buildPnlFcfSummary(annual);
+  const { reconciliation } = reconcileWorkingCapital(latest, currency ?? null);
+  const workingCapitalNote = reconciliation
+    && `${latest.period.date}: ${reconciliation} This balance-sheet movement is not the reported cash-flow adjustment.`;
+  const pnl = buildPnl(financials, results, commentary, currency, workingCapitalNote);
   const model = buildDcf(financials, results, commentary, currency);
   const sensitivity = buildSensitivity(results, companyData, currency);
   const compsSheet = buildComps(companyData, comps);
@@ -595,7 +608,9 @@ export function buildValuationWorkbook({
   appendSheet(workbook, 'P&L Summary', pnl, {
     span: Math.max(6, ...pnl.map((row) => row.length)), banners: [1, 17],
     totals: financials.length ? [5, 8, 11, 14] : [],
-    italics: [6, 9, 12, 15], noteStart: 2, notes: notesAfter(18, commentary.forecastCommentary.length)
+    italics: [6, 9, 12, 15, 16], noteStart: 2, notes: [
+      ...notesAfter(18, commentary.forecastCommentary.length), ...(workingCapitalNote ? [pnl.length] : [])
+    ]
   });
   appendSheet(workbook, 'DCF Model', model, {
     banners: [1, 2, 24, 42, 60], totals: [26, 28, 30, 34, 38, 40, 46, 51, 52],

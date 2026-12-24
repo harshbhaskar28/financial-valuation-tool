@@ -42,6 +42,7 @@ function periodMetrics(period, statements) {
   const opening = period.period === 'Q' ? quarterOpening(period, statements.quarterly)
     : (period.period === 'LTM' ? yearEarlier(period, statements.quarterly) : null)
       ?? yearEarlier(period, statements.annual);
+  const openingBalance = balanceSheetInputs(opening);
   const capex = Number.isFinite(cash.capitalExpenditure) ? Math.abs(cash.capitalExpenditure) : null;
   const da = income.depreciationAndAmortization ?? cash.depreciationAndAmortization ?? null;
   const values = {
@@ -56,12 +57,13 @@ function periodMetrics(period, statements) {
     da,
     ebitda: income.ebitda ?? difference(income.ebit, da === null ? null : -da),
     operatingCashFlow: cash.operatingCashFlow ?? null,
-    changeInNwc: difference(balance.operatingNwc, balanceSheetInputs(opening).operatingNwc),
+    changeInNwc: difference(balance.operatingNwc, openingBalance.operatingNwc),
     capex,
     fcf: cash.freeCashFlow ?? difference(cash.operatingCashFlow, capex)
   };
   return {
     period,
+    openingBalance,
     ...values,
     ...Object.fromEntries(Object.entries(ratioFields).map(([ratio, metric]) =>
       [ratio, computeCommonSize(values[metric], values.revenue)])),
@@ -77,7 +79,7 @@ export function buildPnlFcfSummary(periods = [], statements = {
   const latest = columns[columns.length - 1] ?? null;
   const comparison = latest && comparablePeriod(latest.period, statements);
   const prior = comparison ? periodMetrics(comparison, statements) : null;
-  const keys = Object.keys(latest ?? {}).filter((key) => key !== 'period');
+  const keys = Object.keys(latest ?? {}).filter((key) => !['period', 'openingBalance'].includes(key));
   const yoy = Object.fromEntries(keys.map((key) => [
     key,
     key in ratioFields || key === 'fcfConversion' ? bps(latest[key], prior?.[key])
@@ -87,12 +89,13 @@ export function buildPnlFcfSummary(periods = [], statements = {
   const first = columns[0];
   const startDate = first?.period.date;
   const endDate = latest?.period.date;
+  const annualHistory = columns.every(({ period }) => period.period === 'FY');
   const years = startDate?.slice(5) === endDate?.slice(5)
     ? Number(endDate?.slice(0, 4)) - Number(startDate?.slice(0, 4))
     : (Date.parse(endDate) - Date.parse(startDate)) / (365.25 * 86_400_000);
   const cagr = Object.fromEntries(keys.map((key) => [
     key,
-    !(key in ratioFields) && !['fcfConversion', 'changeInNwc', 'operatingNwc'].includes(key) && latest[key] > 0
+    annualHistory && !(key in ratioFields) && !['fcfConversion', 'changeInNwc', 'operatingNwc'].includes(key) && latest[key] > 0
       ? computeCagr(first[key], latest[key], years) : null
   ]));
   return { columns, latest, prior, yoy, cagr };
@@ -103,6 +106,30 @@ export const formatBps = (value) => Number.isFinite(value) ? `${signed(value)}${
 const growthLabel = (value) => `${signed(value)}${formatNullablePercent(value)}`;
 const impactFor = (value) => value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral';
 
+const tradeDrivers = [
+  ['accountsReceivable', 'Receivables'], ['inventory', 'Inventory'], ['accountsPayable', 'Payables']
+];
+const nwcMovement = (change, amount) => change === 0 ? 'was unchanged'
+  : `${change > 0 ? 'rose' : 'fell'} by ${amount(Math.abs(change))}`;
+const nwcCashImpact = (change) => change > 0 ? 'cash use' : change < 0 ? 'cash source' : 'no cash impact';
+
+export function reconcileWorkingCapital(latest, currency) {
+  const amount = (value) => `${formatSignedCurrency(value, 1, currency)}M`;
+  const nwc = latest?.changeInNwc;
+  const opening = latest?.openingBalance;
+  const drivers = tradeDrivers.map(([key, name]) => ({ key, name, change: difference(latest?.[key], opening?.[key]) }));
+  const [receivables, inventory, payables] = drivers.map(({ change }) => change);
+  const tradeChange = [receivables, inventory, payables].every(Number.isFinite)
+    ? receivables + inventory - payables : null;
+  const otherChange = difference(nwc, tradeChange);
+  const movement = (change) => `${nwcMovement(change, amount)} (${nwcCashImpact(change)})`;
+  const reconciliation = otherChange === null ? null
+    : `Trade working capital (receivables + inventory − payables) ${movement(tradeChange)}; other operating current items, net, ${movement(otherChange)}. Together, operating NWC ${movement(nwc)}.`;
+  const driverDetails = drivers.map(({ key, name, change }) => change === null ? null
+    : `${name}: ${amount(opening[key])} → ${amount(latest[key])} (${signed(change)}${amount(change)} over the period).`);
+  return { reconciliation, driverDetails };
+}
+
 export function buildFallbackDriverCommentary(company, periods) {
   const { latest, prior, yoy, cagr } = buildPnlFcfSummary(periods, company.statements);
   const demo = company.statements?.source === 'demo';
@@ -112,11 +139,8 @@ export function buildFallbackDriverCommentary(company, periods) {
     ? `${name}: ${amount(prior[key])} → ${amount(latest[key])} (${growthLabel(yoy[key])} YoY).` : null;
   const ratio = (key, name) => Number.isFinite(latest?.[key])
     ? `${name}: ${formatNullablePercent(latest[key])}${Number.isFinite(yoy[key]) ? ` (${formatBps(yoy[key])} YoY)` : ''}.` : null;
-  const balanceChange = (key, name) => {
-    const change = difference(latest?.[key], prior?.[key]);
-    return change === null ? null : `${name}: ${amount(prior[key])} → ${amount(latest[key])} (${signed(change)}${amount(change)} YoY).`;
-  };
   const nwc = latest?.changeInNwc;
+  const { reconciliation, driverDetails } = reconcileWorkingCapital(latest, company.statements?.currency);
   const trajectory = (key, name) => Number.isFinite(cagr[key])
     ? `${name} posted a ${growthLabel(cagr[key])} CAGR across the periods shown.` : null;
   const revenueSummary = [trajectory('revenue', 'Revenue'), Number.isFinite(yoy.revenue)
@@ -149,9 +173,8 @@ export function buildFallbackDriverCommentary(company, periods) {
       workingCapital: category('workingCapital', Number.isFinite(nwc) ? amount(nwc) : '—', impactFor(-nwc),
         !Number.isFinite(nwc) ? '' : nwc === 0 ? 'Operating NWC was neutral for cash flow.'
           : `The balance-sheet movement implies a cash ${nwc > 0 ? 'use' : 'source'} of ${amount(Math.abs(nwc))}; it is not the reported cash-flow adjustment.`,
-        [Number.isFinite(nwc) ? `Operating NWC ${nwc === 0 ? 'was unchanged' : `${nwc > 0 ? 'rose' : 'fell'} by ${amount(Math.abs(nwc))}`} over the period.` : null,
-          balanceChange('accountsReceivable', 'Receivables'), balanceChange('inventory', 'Inventory'),
-          balanceChange('accountsPayable', 'Payables')]),
+        [reconciliation ?? (Number.isFinite(nwc) ? `Operating NWC ${nwcMovement(nwc, amount)} over the period.` : null),
+          ...driverDetails]),
       capexAndFcf: category('capexAndFcf', growthLabel(yoy.fcf ?? cagr.fcf), impactFor(yoy.fcf ?? cagr.fcf),
         [trajectory('fcf', 'FCF'), Number.isFinite(latest?.capexIntensity) && Number.isFinite(latest?.fcfConversion)
           ? `CapEx absorbed ${formatNullablePercent(latest.capexIntensity)} of sales; FCF was ${formatNullablePercent(latest.fcfConversion)} of EBITDA.`

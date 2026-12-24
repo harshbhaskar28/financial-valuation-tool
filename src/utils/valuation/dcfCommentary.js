@@ -28,7 +28,9 @@ function impliedGrowth(results, terminalYear) {
   return Number.isFinite(rate) && rate > -100 && rate < wacc ? rate : null;
 }
 
-export function buildDcfCommentary({ companyData, results, scenarios = {}, selectedCase = 'base', aiAssumptionsStatus } = {}) {
+export function buildDcfCommentary({
+  companyData, results, scenarios = {}, selectedCase = 'base', caseLabels = CASES, aiAssumptionsStatus
+} = {}) {
   const emptyChecks = {
     pvForecastShareExit: null, pvTvShareExit: null, pvForecastSharePerp: null, pvTvSharePerp: null,
     impliedPgrFromExit: null, impliedExitMultipleFromPerp: null, takeaway: 'Model-implied value is unavailable.'
@@ -61,16 +63,25 @@ export function buildDcfCommentary({ companyData, results, scenarios = {}, selec
   const quoteCurrency = companyData?.quoteCurrency ?? modelCurrency;
   const price = (value, currency = modelCurrency) => formatSignedCurrency(value, 2, currency);
   const amount = (value) => Number.isFinite(value) ? `${formatSignedCurrency(value, 1, modelCurrency)}M` : '—';
-  const operatingCases = Object.entries(CASES).flatMap(([key, label]) => {
+  const operatingCases = Object.entries(caseLabels).flatMap(([key, label]) => {
     const scenario = scenarios[key];
     const caseResults = key === selectedCase ? results
       : scenario?.dcfResults ?? (scenario?.assumptions ? calculateDCF(companyData, scenario.assumptions) : null);
     if (!caseResults) return [];
     const { revenueGrowth, ebitdaMargin } = caseResults.assumptions;
-    return [`${label}${key === selectedCase ? ' (active)' : ''} · ${pct(scenario?.probability, 0)} weight: growth ${path(revenueGrowth[0], last(revenueGrowth))}; ${pct(last(ebitdaMargin))} terminal EBITDA margin; ${price(caseResults.npvPerShareExitMultiple)} exit / ${price(caseResults.npvPerSharePerpetuity)} perpetuity per share.`];
+    const weight = Number.isFinite(scenario?.probability) ? ` · ${pct(scenario.probability, 0)} weight` : '';
+    return [`${label}${key === selectedCase && key !== 'active' ? ' (active)' : ''}${weight}: growth ${path(revenueGrowth[0], last(revenueGrowth))}; ${pct(last(ebitdaMargin))} terminal EBITDA margin; ${price(caseResults.npvPerShareExitMultiple)} exit / ${price(caseResults.npvPerSharePerpetuity)} perpetuity per share.`];
   });
   const checkExit = results.npvPerShareExitMultiple;
   const checkPerp = results.npvPerSharePerpetuity;
+  const impliedPgrFromExit = impliedGrowth(results, lastForecast);
+  const impliedExitMultipleFromPerp = ratio(results.tvPerpetuity, terminalProjection?.ebitda);
+  const terminalMethodsDisagree = impliedPgrFromExit !== null && impliedExitMultipleFromPerp !== null
+    && positive(results.tvPerpetuity) && Number.isFinite(terminalGrowth) && Number.isFinite(exitMultiple)
+    && (Math.abs(impliedPgrFromExit - terminalGrowth) >= 0.5 || Math.abs(impliedExitMultipleFromPerp - exitMultiple) >= 1);
+  const terminalComparison = terminalMethodsDisagree
+    ? ` The terminal methods disagree: the Exit Multiple implies ${pct(impliedPgrFromExit, 2)} perpetual growth vs. ${pct(terminalGrowth, 2)} assumed, and Perpetuity Growth implies ${formatMultiple(impliedExitMultipleFromPerp, 2)} vs. ${formatMultiple(exitMultiple, 2)} assumed. ${results.tvExitMultiple > results.tvPerpetuity ? 'Exit Multiple' : 'Perpetuity Growth'} is the more aggressive terminal assumption because it produces the higher undiscounted terminal value.`
+    : '';
   const marketPrice = companyData?.currentPrice;
   const validMarket = positive(marketPrice);
   const currencyMismatch = hasCurrencyMismatch({ currency: modelCurrency, quoteCurrency });
@@ -83,11 +94,11 @@ export function buildDcfCommentary({ companyData, results, scenarios = {}, selec
     return Math.abs(gap) < 0.05 ? ' (in line with market)' : ` (${pct(Math.abs(gap))} ${gap > 0 ? 'above' : 'below'} market)`;
   };
   const takeaway = Number.isFinite(checkExit) || Number.isFinite(checkPerp)
-    ? `${CASES[selectedCase] ?? 'Active case'} model-implied value per share: ${price(checkExit)} under Exit Multiple${comparison(checkExit)} vs. ${price(checkPerp)} under Perpetuity Growth${comparison(checkPerp)}. ${!validMarket
+    ? `${caseLabels[selectedCase] ?? 'Active Case'} model-implied value per share: ${price(checkExit)} under Exit Multiple${comparison(checkExit)} vs. ${price(checkPerp)} under Perpetuity Growth${comparison(checkPerp)}. ${!validMarket
       ? 'No positive market quote is available for comparison.' : currencyMismatch
         ? `Market price is ${price(marketPrice, quoteCurrency)}; currencies differ, so no relative comparison is shown.`
         : `Current market price: ${price(marketPrice, quoteCurrency)}.`}${historicalBaseline && wideGap
-      ? ' The gap under these baseline assumptions is sensitive to WACC and terminal inputs.' : ''}`
+      ? ' The gap under these baseline assumptions is sensitive to WACC and terminal inputs.' : ''}${terminalComparison}`
     : emptyChecks.takeaway;
 
   return {
@@ -121,8 +132,8 @@ export function buildDcfCommentary({ companyData, results, scenarios = {}, selec
       pvTvShareExit: shareOfEv(results.pvTVExitMultiple, results.evExitMultiple),
       pvForecastSharePerp: shareOfEv(results.pvForecast, results.evPerpetuity),
       pvTvSharePerp: shareOfEv(results.pvTVPerpetuity, results.evPerpetuity),
-      impliedPgrFromExit: impliedGrowth(results, lastForecast),
-      impliedExitMultipleFromPerp: ratio(results.tvPerpetuity, terminalProjection?.ebitda),
+      impliedPgrFromExit,
+      impliedExitMultipleFromPerp,
       takeaway
     }
   };

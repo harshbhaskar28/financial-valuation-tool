@@ -65,9 +65,22 @@ test('returns explicit empty and unavailable states without inventing values', (
   expect(checks.pvTvShareExit).toBeGreaterThan(0);
   expect(checks.takeaway).toContain('No positive market quote is available');
   expect(checks.takeaway).not.toMatch(/NaN|Infinity/);
+  expect(checks.takeaway).not.toContain('terminal methods disagree');
   const mismatch = buildDcfCommentary({ companyData: { ...company, quoteCurrency: 'EUR' }, results });
   expect(mismatch.valuationChecks.takeaway).toContain('Market price is EUR 20.00; currencies differ');
   expect(mismatch.valuationChecks.takeaway).not.toMatch(/above market|below market/);
+});
+
+test('compares the implied and assumed terminal inputs and identifies the higher terminal value', () => {
+  const check = (exitMultiple) => buildDcfCommentary({
+    companyData: company, results: calculateDCF(company, { ...results.assumptions, exitMultiple })
+  }).valuationChecks;
+  const baseline = check(13);
+  const matchedMultiple = baseline.impliedExitMultipleFromPerp;
+  const higherExit = check(matchedMultiple + 3);
+  expect(higherExit.takeaway).toMatch(/terminal methods disagree:.*implies [\d.]+% perpetual growth vs\. 3\.00% assumed.*implies [\d.]+× vs\. [\d.]+× assumed.*Exit Multiple is the more aggressive terminal assumption/);
+  expect(check(matchedMultiple - 3).takeaway).toContain('Perpetuity Growth is the more aggressive terminal assumption');
+  expect(check(matchedMultiple).takeaway).not.toContain('terminal methods disagree');
 });
 
 test('identifies historical-baseline inputs and flags wide market gaps only when comparable', () => {
