@@ -58,13 +58,13 @@ function HistoricalBands({ company, defaults, values, onChange, valuations }) {
   );
 }
 
-export default function ValuationSummaryTab({ companyData, dcfAssumptions, comps, historicalBands, onHistoricalBandsChange }) {
+export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssumptions, comps, historicalBands, onHistoricalBandsChange }) {
   const bandOverrides = Object.fromEntries(Object.entries(historicalBands).map(([method, values]) => [
     method, Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) => [key, Number(value)]))
   ]));
   const defaults = calculateHistoricalMultiplesValuation(companyData);
   const historicalMultiples = calculateHistoricalMultiplesValuation(companyData, bandOverrides);
-  const dcfResults = calculateDCF(companyData, dcfAssumptions);
+  const dcfResults = dcfAvailable ? calculateDCF(companyData, dcfAssumptions) : null;
   const firstYearTax = dcfResults?.assumptions.taxRate[0];
   const epv = calculateEPV(companyData, {
     wacc: dcfResults?.assumptions.wacc,

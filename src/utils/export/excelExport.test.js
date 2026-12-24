@@ -68,7 +68,12 @@ test.each([
   ['explicit operating NWC', { operatingNwc: 48 }, 48, false],
   ['balance-sheet operating NWC', { totalCurrentAssets: 72, totalCurrentLiabilities: 32, cashAndEquivalents: 20, shortTermDebt: 10 }, 30, false]
 ])('uses the engine’s opening balance for %s', (_, overrides, openingNwc, linked) => {
-  const financials = [{ ...companyData.financials[4], ...overrides }];
+  const financials = [{
+    ...companyData.financials[4],
+    operatingNwc: undefined, totalCurrentAssets: undefined, totalCurrentLiabilities: undefined,
+    cashAndCashEquivalents: undefined, shortTermDebt: undefined, shortTermInvestments: undefined,
+    ...overrides
+  }];
   const company = { ...companyData, financials };
   const results = calculateDCF(company, dcfAssumptions);
   const { Sheets } = buildValuationWorkbook({ ...params, companyData: company, dcfResults: results, sensitivityData: undefined });

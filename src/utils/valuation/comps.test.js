@@ -30,6 +30,15 @@ test('calculates target ratios with debt and cash, never dividing by missing or 
   });
 });
 
+test('preserves a quote-supplied EV without calculating mixed-currency multiples or estimating EV', () => {
+  const mismatch = { ...company, currency: 'EUR', quoteCurrency: 'USD' };
+  const suppressed = { evRevenue: null, evEbitda: null, evEbit: null, pe: null, pFcf: null, evEstimated: false };
+  expect(calculateTargetCompsRow({ ...mismatch, enterpriseValue: 290 })).toMatchObject({
+    ...suppressed, enterpriseValue: 290, netDebt: 50, ebitdaMargin: 20
+  });
+  expect(calculateTargetCompsRow(mismatch)).toMatchObject({ ...suppressed, enterpriseValue: null });
+});
+
 test('interpolates percentiles without mutating data and excludes invalid observations', () => {
   const values = [20, 1, 9, 3, null, NaN, Infinity];
   expect([0, 25, 50, 75, 100].map((p) => calculatePercentile(values, p))).toEqual([1, 2.5, 6, 11.75, 20]);

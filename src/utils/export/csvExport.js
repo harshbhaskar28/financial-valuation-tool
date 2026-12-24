@@ -6,10 +6,13 @@ export const exportValuationCsv = (companyData, dcfResults) => {
   let csv = `${companyData.name} - Financial Analysis & Valuation\n\n`;
 
   // Historical Financials
-  csv += 'HISTORICAL FINANCIALS ($M)\n';
+  const currency = companyData.statements ? companyData.statements.currency : 'USD';
+  const units = currency === 'USD' ? '$M' : currency ? `${currency} M` : 'M';
+  csv += `HISTORICAL FINANCIALS (${units})\n`;
   csv += 'Year,Revenue,COGS,Gross Profit,OpEx,EBITDA,CapEx,FCF\n';
   companyData.financials.forEach(f => {
-    csv += `${f.year},${f.revenue.toFixed(1)},${f.cogs.toFixed(1)},${f.grossProfit.toFixed(1)},${f.opex.toFixed(1)},${f.ebitda.toFixed(1)},${f.capex.toFixed(1)},${f.fcf.toFixed(1)}\n`;
+    csv += [f.year, ...[f.revenue, f.cogs, f.grossProfit, f.opex, f.ebitda, f.capex, f.fcf]
+      .map(value => Number.isFinite(value) ? value.toFixed(1) : '')].join(',') + '\n';
   });
 
   // DCF Projections
