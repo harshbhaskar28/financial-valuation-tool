@@ -2,7 +2,7 @@ import { buildFootballFieldData } from './footballField';
 
 const band = { low: 80, mid: 95, high: 120 };
 
-test('builds range bars for all supported methods and excludes the market reference from the composite', () => {
+test('builds range bars for all supported methods', () => {
   const data = buildFootballFieldData({
     companyData: { currentPrice: 130, fiftyTwoWeekLow: 105, fiftyTwoWeekHigh: 115 },
     dcfResults: { exitMultiple: band, perpetuity: band },
@@ -19,11 +19,10 @@ test('builds range bars for all supported methods and excludes the market refere
   expect(data.currentPrice).toBe(130);
   expect(data.domain[0]).toBeLessThan(80);
   expect(data.domain[1]).toBeGreaterThan(130);
-  expect(data.compositeMid).toBe(95);
 });
 
 test('handles absent data, point DCF estimates and non-positive, non-finite or reversed bands', () => {
-  expect(buildFootballFieldData({})).toEqual({ rows: [], domain: [0, 1], compositeMid: null, currentPrice: null });
+  expect(buildFootballFieldData({})).toEqual({ rows: [], domain: [0, 1], currentPrice: null });
   expect(buildFootballFieldData({
     companyData: { currentPrice: 0, fiftyTwoWeekLow: 120, fiftyTwoWeekHigh: 105 },
     dcfResults: { npvPerShareExitMultiple: 75, npvPerSharePerpetuity: Infinity },
@@ -31,6 +30,6 @@ test('handles absent data, point DCF estimates and non-positive, non-finite or r
     ddm: { low: -1, mid: 2, high: 3 }
   })).toMatchObject({
     rows: [{ id: 'dcf-exit', low: 75, mid: 75, high: 75, range: 0, upsideMid: null }],
-    currentPrice: null, compositeMid: 75
+    currentPrice: null
   });
 });

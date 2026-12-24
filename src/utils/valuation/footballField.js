@@ -1,4 +1,4 @@
-import { calculateMean, MULTIPLE_LABELS, priceUpside } from './comps';
+import { MULTIPLE_LABELS, priceUpside } from './comps';
 
 export const FOOTBALL_FIELD_CATEGORIES = {
   dcf: { label: 'DCF', color: '#2563eb' },
@@ -39,7 +39,6 @@ export const buildFootballFieldData = ({ companyData, dcfResults, compsImplied, 
   return {
     rows,
     domain: prices.length ? [Math.max(0, min - padding), max + padding] : [0, 1],
-    compositeMid: calculateMean(rows.filter(({ category }) => category !== 'market').map(({ mid }) => mid)),
     currentPrice
   };
 };

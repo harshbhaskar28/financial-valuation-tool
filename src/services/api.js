@@ -19,6 +19,22 @@ const balanceValues = (balance) => ({
   totalDebt: inMillions(balance.totalDebt),
   cashAndCashEquivalents: inMillions(balance.cashAndCashEquivalents ?? balance.cashAndEquivalents ?? balance.cash)
 });
+const positiveNumber = (value) => asNumber(value) > 0 ? asNumber(value) : null;
+
+export const normalizeConsensus = (consensus, quoteCurrency) => {
+  if (!consensus || (consensus.currency && quoteCurrency && consensus.currency !== quoteCurrency)) return null;
+  const mean = positiveNumber(consensus.mean);
+  const median = positiveNumber(consensus.median);
+  if (mean === null && median === null) return null;
+  return {
+    mean,
+    median,
+    high: positiveNumber(consensus.high),
+    low: positiveNumber(consensus.low),
+    analystCount: positiveNumber(consensus.analystCount),
+    source: consensus.source ?? null
+  };
+};
 const statementForPeriod = (rows, income, index) => (rows.find((row) => income.date && row?.date === income.date)
   ?? (rows[index]?.date ? undefined : rows[index]) ?? {});
 
@@ -167,6 +183,7 @@ const fetchUnifiedCompany = async (symbol) => {
       currency: statements.currency,
       currentPrice: price,
       quoteCurrency: quote.currency ?? null,
+      consensus: normalizeConsensus(payload.analystConsensus, quote.currency),
       sharesOutstanding: toMillions(quote.sharesOutstanding) ?? (marketCap !== null && price > 0 ? marketCap / price : null),
       marketCap,
       enterpriseValue: toMillions(quote.enterpriseValue),

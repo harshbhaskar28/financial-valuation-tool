@@ -188,6 +188,7 @@ test('uses the unified endpoint, converts units without filling gaps, and retain
   global.fetch.mockResolvedValueOnce(mockResponse({
     profile: { name: 'Unified Co', industry: 'Retail', sector: 'Consumer' },
     quote: { price: 25, currency: 'EUR', sharesOutstanding: 20e6, marketCap: 500e6 },
+    analystConsensus: { mean: 30, median: null, high: null, low: null, analystCount: null, currency: 'EUR', source: 'alpha-vantage' },
     financials: {
       source: 'sec', currency: 'EUR', missingStatements: ['balanceSheet'],
       annual: [period('2024-12-31', 'FY'), period('2023-12-31', 'FY')],
@@ -203,7 +204,7 @@ test('uses the unified endpoint, converts units without filling gaps, and retain
   expect(warnings).toEqual(['Missing statements: balanceSheet']);
   expect(data).toMatchObject({
     ticker: 'TEST', name: 'Unified Co', currentPrice: 25, sharesOutstanding: 20, marketCap: 500,
-    currency: 'EUR', quoteCurrency: 'EUR',
+    currency: 'EUR', quoteCurrency: 'EUR', consensus: { mean: 30, source: 'alpha-vantage' },
     financials: [{ year: 2023, grossProfit: null, capex: 0 }, { year: 2024, revenue: 120, nwc: null }],
     statements: {
       source: 'sec', currency: 'EUR', missingStatements: ['balanceSheet'],
