@@ -7,6 +7,7 @@ import FinancialsTab from './components/financials/FinancialsTab';
 import CompanyContext from './components/layout/CompanyContext';
 import Header from './components/layout/Header';
 import TabNav from './components/layout/TabNav';
+import CompanyQaChatbox from './components/qa/CompanyQaChatbox';
 import CompanySearchTab from './components/search/CompanySearchTab';
 import TickerSearch from './components/search/TickerSearch';
 import BankerSummaryTab from './components/summary/BankerSummaryTab';
@@ -33,6 +34,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('search');
   const [ticker, setTicker] = useState('');
   const [companyData, setCompanyData] = useState(null);
+  const [verdictChatSlot, setVerdictChatSlot] = useState(null);
   const [isDemoData, setIsDemoData] = useState(false);
   const [dataWarnings, setDataWarnings] = useState([]);
   const [notification, setNotification] = useState(null);
@@ -207,6 +209,7 @@ export default function App() {
                   dcfAvailable={dcfAvailable} dcfAssumptions={dcfAssumptions} comps={comps}
                   historicalBands={historicalBands} onTabChange={navigate} isDemoData={isDemoData}
                   assumptionsSource={aiAssumptionsStatus.source} editedAssumptions={editedAssumptions}
+                  chatSlotRef={setVerdictChatSlot}
                 />
               )}
             </CompanySearchTab>
@@ -264,6 +267,16 @@ export default function App() {
               onHistoricalBandsChange={setHistoricalBands}
             />
           ))}
+          <CompanyQaChatbox
+            companyData={companyData}
+            dcfAssumptions={dcfAssumptions}
+            dcfAvailable={dcfAvailable}
+            comps={comps}
+            isDemoData={isDemoData}
+            inline={isOverview}
+            inlineTarget={verdictChatSlot}
+            disabled={loading}
+          />
         </main>
       </div>
     </div>

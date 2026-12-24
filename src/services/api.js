@@ -350,14 +350,21 @@ export const fetchAIMemo = async (company) => {
   }
 };
 
-export const askAIAnalyst = async (company, question) => {
+export const askAIAnalyst = async (company, question, { modelContext, history } = {}) => {
   try {
-    const data = await requestStructuredAI({ task: 'qa', ticker: company.ticker, question });
+    const data = await requestStructuredAI({ task: 'qa', ticker: company.ticker, question, modelContext, history });
     const result = data?.result;
     if (!isText(result?.answer) || !isTextList(result?.citedMetrics)) {
       throw new Error(getApiErrorMessage(data, 'No analyst answer returned'));
     }
-    return { answer: result.answer, citedMetrics: result.citedMetrics, ...aiOrigin(data), error: null };
+    return {
+      answer: result.answer, citedMetrics: result.citedMetrics,
+      citations: Array.isArray(result.citations) ? result.citations : [],
+      grounded: result.grounded !== false,
+      ungroundedReason: result.ungroundedReason ?? null,
+      sourcesChecked: isTextList(result.sourcesChecked) ? result.sourcesChecked : [],
+      ...aiOrigin(data), error: null
+    };
   } catch (error) {
     return { answer: null, citedMetrics: [], provider: null, error: `AI Q&A unavailable: ${error.message}` };
   }

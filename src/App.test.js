@@ -424,7 +424,11 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
   expect(await screen.findByText('First Co memo.')).toBeInTheDocument();
   expect(within(screen.getByRole('region', { name: 'Key Thesis Risks' })).getByText('Customer concentration.')).toBeInTheDocument();
-  userEvent.click(screen.getByRole('button', { name: 'How has free cash flow changed year over year?' }));
+  const verdictResearch = within(screen.getByRole('region', { name: 'Valuation and company questions' }));
+  expect(verdictResearch.getByRole('region', { name: 'Model-Implied Value' })).toBeInTheDocument();
+  const chat = within(verdictResearch.getByRole('region', { name: 'FIRST company Q&A' }));
+  expect(screen.queryByRole('button', { name: 'Ask about FIRST' })).not.toBeInTheDocument();
+  userEvent.click(chat.getByRole('button', { name: 'What was annual free cash flow?' }));
   expect(await screen.findByText('FY 2024 Revenue')).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
@@ -437,6 +441,7 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   expect(screen.getByRole('spinbutton', { name: 'Operating NWC / Revenue (%) 2025' })).toHaveValue(10);
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   expect(screen.getByText('First Co memo.')).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Ask about FIRST' }));
   expect(screen.getByText('First Co answer.')).toBeInTheDocument();
 
   userEvent.click(screen.getByRole('button', { name: 'Company Search' }));

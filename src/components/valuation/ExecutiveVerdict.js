@@ -19,7 +19,7 @@ const deepDives = [
 
 export default function ExecutiveVerdict({
   company, analyst, loading, dcfAvailable, dcfAssumptions, comps, historicalBands, onTabChange,
-  isDemoData, assumptionsSource, editedAssumptions
+  isDemoData, assumptionsSource, editedAssumptions, chatSlotRef
 }) {
   const mismatch = hasCurrencyMismatch(company);
   const consensus = company.consensus ?? null;
@@ -49,42 +49,45 @@ export default function ExecutiveVerdict({
         <p className="mt-2 text-sm leading-relaxed text-muted">See what the numbers imply, what’s driving the business, and where the thesis could break.</p>
       </div>
 
-      <PriceTargetCard
-        compact preliminary={preliminary} pending={loading && !mismatch}
-        priceTarget={priceTarget} consensus={consensus}
-        currentPrice={company.currentPrice} currency={company.quoteCurrency}
-        unavailableReason={mismatch ? 'The model cannot compare prices when the reporting and quote currencies differ.' : undefined}
-      >
-        {!loading && (
-          <div className="mt-4 rounded-lg border border-line bg-gray-50 p-3 sm:p-4">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-ink">Model Basis &amp; Support</h3>
-            <div className="mt-2 grid gap-3 text-sm text-muted sm:grid-cols-2">
-              <div>
-                {dcfActive ? (
-                  <>
-                    <p><span className={`inline-block rounded-md px-2 py-0.5 text-xs font-bold ${baseline ? 'bg-amber-100 text-amber-900' : 'bg-forest-soft text-forest'}`}>{dcfBasis}</span></p>
-                    <p className="mt-1.5 tabular-nums">
-                      WACC {formatNullablePercent(effectiveDcfAssumptions.wacc)} · Terminal growth {formatNullablePercent(effectiveDcfAssumptions.terminalGrowth)} · Exit multiple {formatMultiple(effectiveDcfAssumptions.exitMultiple, 1)}
-                    </p>
-                    <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline" onClick={() => onTabChange('dcf')}>Tune in DCF <ArrowRight size={13} aria-hidden="true" /></button>
-                  </>
-                ) : <p>Discounted cash flow is not contributing to this estimate.</p>}
+      <div role="region" aria-label="Valuation and company questions" className="grid items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <PriceTargetCard
+          compact preliminary={preliminary} pending={loading && !mismatch}
+          priceTarget={priceTarget} consensus={consensus}
+          currentPrice={company.currentPrice} currency={company.quoteCurrency}
+          unavailableReason={mismatch ? 'The model cannot compare prices when the reporting and quote currencies differ.' : undefined}
+        >
+          {!loading && (
+            <div className="mt-4 rounded-lg border border-line bg-gray-50 p-3 sm:p-4">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-ink">Model Basis &amp; Support</h3>
+              <div className="mt-2 grid gap-3 text-sm text-muted sm:grid-cols-2">
+                <div>
+                  {dcfActive ? (
+                    <>
+                      <p><span className={`inline-block rounded-md px-2 py-0.5 text-xs font-bold ${baseline ? 'bg-amber-100 text-amber-900' : 'bg-forest-soft text-forest'}`}>{dcfBasis}</span></p>
+                      <p className="mt-1.5 tabular-nums">
+                        WACC {formatNullablePercent(effectiveDcfAssumptions.wacc)} · Terminal growth {formatNullablePercent(effectiveDcfAssumptions.terminalGrowth)} · Exit multiple {formatMultiple(effectiveDcfAssumptions.exitMultiple, 1)}
+                      </p>
+                      <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline" onClick={() => onTabChange('dcf')}>Tune in DCF <ArrowRight size={13} aria-hidden="true" /></button>
+                    </>
+                  ) : <p>Discounted cash flow is not contributing to this estimate.</p>}
+                </div>
+                <div>
+                  <p className="font-semibold text-ink">{activeGroups.length} of {priceTarget.groups.length} valuation approaches active</p>
+                  {activeGroups.length > 0 && <p className="mt-1.5">Equally weighted: {activeGroups.map(({ label }) => label).join(' · ')}</p>}
+                  {!comps.length && <p className="mt-1">Peer comps not added. <button type="button" className="inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline" onClick={() => onTabChange('comps')}>Add Comps <ArrowRight size={13} aria-hidden="true" /></button></p>}
+                  {comps.length > 0 && !compsActive && <p className="mt-1">Added peers do not produce a usable valuation.</p>}
+                </div>
               </div>
-              <div>
-                <p className="font-semibold text-ink">{activeGroups.length} of {priceTarget.groups.length} valuation approaches active</p>
-                {activeGroups.length > 0 && <p className="mt-1.5">Equally weighted: {activeGroups.map(({ label }) => label).join(' · ')}</p>}
-                {!comps.length && <p className="mt-1">Peer comps not added. <button type="button" className="inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline" onClick={() => onTabChange('comps')}>Add Comps <ArrowRight size={13} aria-hidden="true" /></button></p>}
-                {comps.length > 0 && !compsActive && <p className="mt-1">Added peers do not produce a usable valuation.</p>}
-              </div>
+              {(isDemoData || hasDemoPeers) && (
+                <p className="mt-3 rounded-md bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-900">
+                  {[isDemoData && 'Company data is illustrative', hasDemoPeers && (compsActive ? 'Includes illustrative demo peer data' : 'Added peers include illustrative demo data')].filter(Boolean).join(' · ')}
+                </p>
+              )}
             </div>
-            {(isDemoData || hasDemoPeers) && (
-              <p className="mt-3 rounded-md bg-amber-50 px-2 py-1.5 text-xs font-semibold text-amber-900">
-                {[isDemoData && 'Company data is illustrative', hasDemoPeers && (compsActive ? 'Includes illustrative demo peer data' : 'Added peers include illustrative demo data')].filter(Boolean).join(' · ')}
-              </p>
-            )}
-          </div>
-        )}
-      </PriceTargetCard>
+          )}
+        </PriceTargetCard>
+        <div ref={chatSlotRef} className="min-w-0" />
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
         <section aria-labelledby="business-drivers" className="workspace-card p-4 sm:p-6">
