@@ -6,7 +6,7 @@ const divide = (value, base, scale = 1) =>
 const percent = (value, base) => divide(value, base, 100);
 
 export const computeYoYGrowth = (current, prior) =>
-  prior > 0 ? combine((a, b) => (a / b - 1) * 100, current, prior) : null;
+  prior > 0 && current >= 0 ? combine((a, b) => (a / b - 1) * 100, current, prior) : null;
 
 export const computeCagr = (start, end, years) =>
   start > 0 && end >= 0 && years > 0

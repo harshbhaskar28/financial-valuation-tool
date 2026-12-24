@@ -3,10 +3,10 @@ import { ArrowRight, Calculator, ChartNoAxesCombined, DollarSign, FileSpreadshee
 import { buildBankThesisRisks, buildFallbackDriverCommentary } from '../../utils/financials/driverSummary';
 import { formatMultiple, formatNullablePercent, formatSignedCurrency, hasCurrencyMismatch } from '../../utils/formatters';
 import { computeBankMetrics, isBankCompany } from '../../utils/valuation/bankValuation';
+import { calculateNetDebt } from '../../utils/valuation/comps';
 import { buildPriceTarget } from '../../utils/valuation/priceTarget';
 import AiMemoPanel from '../financials/AiMemoPanel';
 import PriceTargetCard from './PriceTargetCard';
-import { buildValuationSummary } from './ValuationSummaryTab';
 
 const riskMetrics = { revenue: 'Revenue YoY', costAndMargin: 'EBITDA margin YoY', workingCapital: 'Increase in operating NWC', capexAndFcf: 'Free cash flow YoY' };
 const deepDives = [
@@ -19,20 +19,20 @@ const deepDives = [
 ];
 
 export default function ExecutiveVerdict({
-  company, analyst, loading, dcfAvailable, dcfAssumptions, comps, historicalBands, onTabChange,
+  company, analyst, loading, valuation, dcfActive, comps, onTabChange,
   isDemoData, assumptionsSource, editedAssumptions, chatSlotRef
 }) {
   const mismatch = hasCurrencyMismatch(company);
   const consensus = company.consensus ?? null;
   const isBank = isBankCompany(company);
-  const { priceTarget, effectiveDcfAssumptions, bankMetrics } = mismatch || loading
-    ? { priceTarget: buildPriceTarget({ currentPrice: company.currentPrice, consensus, isBank, includeComps: comps.length > 0 }),
-      bankMetrics: isBank ? computeBankMetrics(company) : null }
-    : buildValuationSummary({ companyData: company, dcfAvailable, dcfAssumptions, comps, historicalBands });
+  const { priceTarget, effectiveDcfAssumptions, bankMetrics } = valuation
+    ?? { priceTarget: buildPriceTarget({ currentPrice: company.currentPrice, consensus, isBank, includeComps: comps.length > 0 }),
+      bankMetrics: isBank ? computeBankMetrics(company) : null };
   const activeGroups = priceTarget.groups.filter(({ methodCount }) => methodCount > 0);
-  const dcfActive = activeGroups.some(({ id }) => id === 'dcf');
   const compsActive = activeGroups.some(({ id }) => id === 'comps');
-  const usesModelAssumptions = dcfActive || activeGroups.some(({ id }) => id === 'secondary');
+  const revenueMultiple = valuation?.data.rows.find(({ id }) => id === 'historical-evRevenue');
+  const usesModelAssumptions = dcfActive || activeGroups.some(({ id, methodCount }) =>
+    id === 'secondary' && methodCount > Number(Boolean(revenueMultiple)));
   const baseline = !isBank && usesModelAssumptions && assumptionsSource !== 'ai' && !editedAssumptions;
   const hasDemoPeers = comps.some(({ isDemo }) => isDemo === true);
   const preliminary = priceTarget.target !== null && (baseline || isDemoData || hasDemoPeers);
@@ -85,7 +85,13 @@ export default function ExecutiveVerdict({
                       </p>
                       <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-forest hover:underline" onClick={() => onTabChange('dcf')}>Tune in DCF <ArrowRight size={13} aria-hidden="true" /></button>
                     </>
-                  ) : <p>Discounted cash flow is not contributing to this estimate.</p>}
+                  ) : <p>Discounted cash flow is not contributing{mismatch ? ' because the reporting and quote currencies differ.' : ' because neither DCF method produced a usable positive estimate.'}</p>}
+                  {revenueMultiple && (
+                    <div className="mt-1.5">
+                      <p>The model-implied value {activeGroups.length === 1 && activeGroups[0].methodCount === 1 ? 'is based on' : 'includes'} EV/Revenue. Default multiples use the company’s current market valuation, not an independent forecast.</p>
+                      {calculateNetDebt(company) === null && <p className="mt-1">Net debt is unavailable, so EV/Revenue assumes a zero net-debt adjustment.</p>}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <p className="font-semibold text-ink">{activeGroups.length} of {priceTarget.groups.length} valuation approaches active</p>

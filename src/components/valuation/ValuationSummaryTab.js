@@ -49,11 +49,12 @@ function HistoricalBands({ company, defaults, values, onChange, valuations, bank
           <dt>{label}</dt><dd className="font-semibold text-right">{value}</dd>
         </div>)}
       </dl>}
-      {Object.entries(bank ? { pe: 'P/E' } : { evEbitda: 'EV/EBITDA', pe: 'P/E' }).map(([method, name]) => {
+      {Object.entries(bank ? { pe: 'P/E' } : { evEbitda: 'EV/EBITDA', pe: 'P/E', evRevenue: 'EV/Revenue' }).map(([method, name]) => {
         const valuation = valuations[method];
         return (
           <fieldset key={method} className="mt-4">
             <legend className="text-sm font-semibold">{name}</legend>
+            {method === 'evRevenue' && <p className="mb-2 text-xs text-gray-600">Used when neither EV/EBITDA nor P/E produces a usable range.</p>}
             <div className="grid grid-cols-3 gap-2">
               {BAND_POINTS.map((point) => (
                 <label key={point} className="text-xs capitalize text-gray-600">

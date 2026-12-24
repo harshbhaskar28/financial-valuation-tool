@@ -4,13 +4,13 @@ const validShares = (shares) => Number.isFinite(shares) && shares > 0;
 const bandPoints = ['low', 'mid', 'high'];
 
 export const calculateHistoricalMultiplesValuation = (companyData, bandOverrides = {}) => {
-  const { ebitda, netIncome, netDebt, evEbitda, pe } = calculateTargetCompsRow(companyData);
-  return Object.fromEntries(Object.entries({ evEbitda, pe }).map(([method, current]) => {
+  const { ebitda, netIncome, revenue, netDebt, evEbitda, pe, evRevenue } = calculateTargetCompsRow(companyData);
+  const bases = { evEbitda: ebitda, pe: netIncome, evRevenue: revenue };
+  return Object.fromEntries(Object.entries({ evEbitda, pe, evRevenue }).map(([method, current]) => {
     const defaults = { low: current === null ? null : current * 0.85, mid: current, high: current === null ? null : current * 1.15 };
     const multiples = Object.fromEntries(bandPoints.map((point) => [point, bandOverrides[method]?.[point] ?? defaults[point]]));
-    const isEnterprise = method === 'evEbitda';
     return [method, calculateMultipleBand({
-      basis: isEnterprise ? ebitda : netIncome, multiples, shares: companyData.sharesOutstanding, netDebt, isEnterprise
+      basis: bases[method], multiples, shares: companyData.sharesOutstanding, netDebt, isEnterprise: method !== 'pe'
     })];
   }));
 };

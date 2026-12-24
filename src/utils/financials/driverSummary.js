@@ -239,8 +239,18 @@ export function buildFallbackDriverCommentary(company, periods) {
   const demo = company.statements?.source === 'demo';
   const attribution = { sourceType: 'financials', sourceLabel: demo ? 'Illustrative Demo Data' : 'Reported Financials' };
   const amount = (value) => `${formatSignedCurrency(value, 1, company.statements?.currency ?? null)}M`;
-  const growth = (key, name) => Number.isFinite(yoy[key])
-    ? `${name}: ${amount(prior[key])} → ${amount(latest[key])} (${growthLabel(yoy[key])} YoY).` : null;
+  const amountChange = (value) => `${signed(value)}${amount(value)}`;
+  const growth = (key, name) => {
+    const before = prior?.[key];
+    const current = latest?.[key];
+    const change = difference(current, before);
+    if (change === null) return null;
+    const movement = Number.isFinite(yoy[key]) ? growthLabel(yoy[key]) : amountChange(change);
+    const signChange = before > 0 && current < 0 ? ', turned negative'
+      : before < 0 && current > 0 ? ', turned positive' : '';
+    return `${name}: ${amount(before)} → ${amount(current)} (${movement} YoY${signChange}).`;
+  };
+  const fcfChange = difference(latest?.fcf, prior?.fcf);
   const ratio = (key, name) => Number.isFinite(latest?.[key])
     ? `${name}: ${formatNullablePercent(latest[key])}${Number.isFinite(yoy[key]) ? ` (${formatBps(yoy[key])} YoY)` : ''}.` : null;
   const cashFlowRisk = [
@@ -286,7 +296,9 @@ export function buildFallbackDriverCommentary(company, periods) {
         [reconciliation ?? (Number.isFinite(nwc) ? `Operating NWC ${nwcMovement(nwc, amount)} over the period.` : null),
           ...driverDetails]),
       capexAndFcf: {
-        ...category('capexAndFcf', growthLabel(yoy.fcf ?? cagr.fcf), cashFlowRisk ? 'negative' : impactFor(yoy.fcf ?? cagr.fcf),
+        ...category('capexAndFcf', Number.isFinite(yoy.fcf) ? growthLabel(yoy.fcf)
+          : fcfChange !== null ? amountChange(fcfChange) : growthLabel(cagr.fcf),
+          cashFlowRisk ? 'negative' : impactFor(fcfChange ?? cagr.fcf),
           [trajectory('fcf', 'FCF'), Number.isFinite(latest?.capexIntensity) && Number.isFinite(latest?.fcfConversion)
             ? `CapEx absorbed ${formatNullablePercent(latest.capexIntensity)} of sales; FCF was ${formatNullablePercent(latest.fcfConversion)} of EBITDA.`
             : null].filter(Boolean).join(' '),

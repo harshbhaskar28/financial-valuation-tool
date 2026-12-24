@@ -21,6 +21,15 @@ test('builds range bars for all supported methods', () => {
   expect(data.domain[1]).toBeGreaterThan(130);
 });
 
+test('uses EV/Revenue only when neither earnings multiple produces a usable range', () => {
+  const rows = (historicalMultiples) => buildFootballFieldData({ historicalMultiples }).rows;
+  expect(rows({ evRevenue: band, pe: { ...band, low: 0 } })).toMatchObject([
+    { id: 'historical-evRevenue', label: 'Historical EV/Revenue', mid: 95 }
+  ]);
+  expect(rows({ evRevenue: band, evEbitda: band }).map(({ id }) => id)).toEqual(['historical-evEbitda']);
+  expect(rows({ evRevenue: band, pe: band }).map(({ id }) => id)).toEqual(['historical-pe']);
+});
+
 test('handles absent data, point DCF estimates and non-positive, non-finite or reversed bands', () => {
   expect(buildFootballFieldData({})).toEqual({ rows: [], domain: [0, 1], currentPrice: null });
   expect(buildFootballFieldData({

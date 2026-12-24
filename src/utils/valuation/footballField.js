@@ -34,6 +34,9 @@ export const buildFootballFieldData = ({ companyData, dcfResults, compsImplied, 
   Object.entries(MULTIPLE_LABELS).forEach(([key, label]) => add(`comps-${key}`, `Comps (${label})`, 'comps', compsImplied?.[key]));
   add('historical-evEbitda', 'Historical EV/EBITDA', 'historical', historicalMultiples?.evEbitda);
   add('historical-pe', 'Historical P/E', 'historical', historicalMultiples?.pe);
+  if (!rows.some(({ category }) => category === 'historical')) {
+    add('historical-evRevenue', 'Historical EV/Revenue', 'historical', historicalMultiples?.evRevenue);
+  }
   add('epv', 'Earnings Power Value', 'secondary', epv);
   add('ddm', 'Dividend Discount Model', 'secondary', ddm);
   BANK_METHODS.forEach(({ key, category, label }) => add(category, label, category, bankValuation?.[key]));

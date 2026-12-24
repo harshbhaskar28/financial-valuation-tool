@@ -26,6 +26,24 @@ test('limits displayed history and computes annual YoY margins, NWC and cash flo
   expect(cagr).toMatchObject({ ebitda: 0, grossMargin: null, fcfConversion: null, operatingNwc: null, changeInNwc: null });
 });
 
+test.each([
+  [25, -10, '$25.0M → −$10.0M (−$35.0M YoY, turned negative)', '−$35.0M', 'negative'],
+  [-10, 25, '−$10.0M → $25.0M (+$35.0M YoY, turned positive)', '+$35.0M', 'positive'],
+  [-25, -10, '−$25.0M → −$10.0M (+$15.0M YoY)', '+$15.0M', 'negative'],
+  [0, 25, '$0.0M → $25.0M (+$25.0M YoY)', '+$25.0M', 'positive']
+])('uses an absolute YoY change for cash flow from %s to %s', (before, current, movement, metricBadge, impact) => {
+  const annual = [period('2023-12-31', 100, 10), period('2024-12-31', 120, 10)];
+  annual[0].cashFlow = { operatingCashFlow: before, freeCashFlow: before };
+  annual[1].cashFlow = { operatingCashFlow: current, freeCashFlow: current };
+  const { categories: { capexAndFcf } } = buildFallbackDriverCommentary({
+    statements: { annual, quarterly: [], currency: 'USD' }
+  }, annual);
+  expect(capexAndFcf).toMatchObject({ metricBadge, impact });
+  expect(capexAndFcf.bullets.map(({ text }) => text)).toEqual(expect.arrayContaining([
+    `Operating cash flow: ${movement}.`, `FCF: ${movement}.`
+  ]));
+});
+
 test('uses previous quarter for the NWC movement but same quarter last year for YoY', () => {
   const quarterly = [
     period('2023-03-31', 75, 10, 'Q'), period('2023-06-30', 80, 12, 'Q'),
@@ -114,8 +132,8 @@ test('flags cash burn when current and prior free cash flow are negative without
   expect(yoy.fcf).toBeNull();
   expect(buildFallbackDriverCommentary({ statements: { annual, quarterly: [], currency: 'USD' } }, annual).categories.capexAndFcf)
     .toMatchObject({
-      impact: 'negative', metricBadge: '—',
-      riskSignal: 'Free cash flow was negative (−$4,192.0M). Operating cash flow fell 342.3% YoY to −$2,629.0M.'
+      impact: 'negative', metricBadge: '−$3,703.0M',
+      riskSignal: 'Free cash flow was negative (−$4,192.0M). Operating cash flow was negative (−$2,629.0M).'
     });
 });
 

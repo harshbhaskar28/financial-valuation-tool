@@ -17,6 +17,17 @@ test('default historical bands are centered on current multiples, with optional 
   expect(calculateHistoricalMultiplesValuation({}).pe).toBeNull();
 });
 
+test('EV/Revenue values positive sales even when earnings and free cash flow are negative', () => {
+  const lossMaker = { ...company, financials: [{ revenue: 100, ebitda: -40, netIncome: -50, fcf: -60 }] };
+  expect(calculateHistoricalMultiplesValuation(lossMaker)).toMatchObject({
+    evRevenue: { low: 18.25, mid: 22, high: 25.75, multiples: { mid: 2.5 } },
+    evEbitda: null, pe: null
+  });
+  expect(calculateHistoricalMultiplesValuation(lossMaker, { evRevenue: { mid: 2.75 } }).evRevenue.mid).toBe(24.5);
+  expect(calculateHistoricalMultiplesValuation(lossMaker, { evRevenue: { low: 3 } }).evRevenue).toBeNull();
+  expect(calculateHistoricalMultiplesValuation({ ...lossMaker, financials: [{ revenue: 0 }] }).evRevenue).toBeNull();
+});
+
 test('earnings power value normalizes historical EBIT and bridges after-tax operating value to equity', () => {
   const epv = calculateEPV(company, { wacc: 10, taxRate: 0.25 });
   expect(epv).toMatchObject({ normalizedEBIT: 20, nopat: 15, enterpriseValue: 150, equityValue: 120, mid: 12 });

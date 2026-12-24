@@ -3,7 +3,7 @@ import { Database } from 'lucide-react';
 import { formatSignedCurrency } from '../../utils/formatters';
 import TickerSearch from './TickerSearch';
 
-export default function CompanySearchTab({ searchProps, companyData, isDemoData, dataWarnings, loading, aiAssumptionsStatus, children }) {
+export default function CompanySearchTab({ searchProps, companyData, isDemoData, dataWarnings, loading, aiAssumptionsStatus, dcfActive, children }) {
   const hasWarnings = dataWarnings.length > 0;
   const loadedHeading = companyData?.statements.missingStatements.length ? 'Data Loaded with Partial Financial Statements'
     : hasWarnings ? 'Data Loaded with Notes' : isDemoData ? 'Demo Financials Loaded' : '✓ Data Loaded Successfully';
@@ -60,7 +60,9 @@ export default function CompanySearchTab({ searchProps, companyData, isDemoData,
           </div>
           <p className="text-sm mt-3">
             {loading && 'Preparing DCF assumptions…'}
-            {!loading && aiAssumptionsStatus.source === 'ai' && 'AI-powered DCF assumptions generated.'}
+            {!loading && aiAssumptionsStatus.source === 'ai' && (dcfActive
+              ? 'AI-powered DCF assumptions generated.'
+              : 'AI-assisted DCF assumptions are available, but DCF does not contribute to the model-implied value.')}
             {!loading && aiAssumptionsStatus.source === 'fallback' && (
               'Using baseline assumptions derived from historical fundamentals.'
             )}
