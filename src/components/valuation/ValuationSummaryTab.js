@@ -19,8 +19,8 @@ function calculateDcfBands(company, results) {
     exitMultiple: 'npvPerShareExitMultiple', perpetuity: 'npvPerSharePerpetuity'
   }).map(([method, key]) => {
     const mid = results[key];
-    if (!Number.isFinite(mid)) return [method, null];
-    const prices = scenarios.map((scenario) => scenario?.[key]).filter(Number.isFinite);
+    if (!Number.isFinite(mid) || mid <= 0) return [method, null];
+    const prices = scenarios.map((scenario) => scenario?.[key]).filter((price) => Number.isFinite(price) && price > 0);
     return [method, { low: Math.min(mid, ...prices), mid, high: Math.max(mid, ...prices) }];
   }));
 }

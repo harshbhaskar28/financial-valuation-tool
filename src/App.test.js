@@ -185,6 +185,32 @@ test('uses equity-bridged DCF prices for the football field, including edited br
   expect(screen.getByRole('rowheader', { name: '52-Week Range' })).toBeInTheDocument();
 });
 
+test('keeps a positive DCF midpoint when a WACC sensitivity endpoint is negative', async () => {
+  const company = buildDemoCompanyData('AAPL');
+  const priceAt = (wacc, totalDebt) => calculateDCF(company, {
+    ...validAssumptions, wacc, totalDebt
+  });
+  const totalDebt = company.cashAndCashEquivalents
+    + (priceAt(10, 0).evExitMultiple + priceAt(11, 0).evExitMultiple) / 2;
+  const mid = priceAt(10, totalDebt).npvPerShareExitMultiple;
+  expect(mid).toBeGreaterThan(0);
+  expect(priceAt(11, totalDebt).npvPerShareExitMultiple).toBeLessThan(0);
+
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
+  await screen.findByText('Demo Data:');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeEnabled());
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Total Debt' }), { target: { value: String(totalDebt) } });
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+
+  const row = screen.getByRole('row', { name: /^DCF \(Exit Multiple\)/ });
+  const [lowCell, midCell, highCell] = within(row).getAllByRole('cell');
+  expect(lowCell).toHaveTextContent(formatCurrency(mid, 2));
+  expect(midCell).toHaveTextContent(formatCurrency(mid, 2));
+  expect(highCell).toHaveTextContent(formatCurrency(priceAt(9, totalDebt).npvPerShareExitMultiple, 2));
+});
+
 test('loads live data and reports unavailable AI without substituting fake analysis', async () => {
   global.fetch.mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ totalCurrentAssets: 5000000, totalDebt: 32000000, cashAndCashEquivalents: 12000000 }] })
