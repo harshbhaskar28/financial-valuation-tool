@@ -265,7 +265,8 @@ test('keeps a positive DCF midpoint when a WACC sensitivity endpoint is negative
 });
 
 test('loads live data and reports unavailable AI without substituting fake analysis', async () => {
-  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 404 })
+    .mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ totalCurrentAssets: 5000000, totalDebt: 32000000, cashAndCashEquivalents: 12000000 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ freeCashFlow: 0 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ companyName: 'Live Co', mktCap: 200000000, price: 20 }] })
@@ -285,9 +286,9 @@ test('loads live data and reports unavailable AI without substituting fake analy
 
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   expect(screen.getByRole('heading', { name: 'Historical Financials - Live Co' })).toBeInTheDocument();
-  userEvent.click(screen.getByRole('button', { name: 'Generate AI Insights' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('AI insights are temporarily unavailable: AI_AUTH_ERROR: AI provider authentication failed');
-  expect(screen.queryByText('AI-Powered Financial Analysis')).not.toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('AI memo unavailable: AI_AUTH_ERROR: AI provider authentication failed');
+  expect(screen.queryByRole('article', { name: 'LIVE investment memo' })).not.toBeInTheDocument();
   expect(screen.queryByText(/free cash flow generation is strong/i)).not.toBeInTheDocument();
 
   userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
@@ -297,7 +298,8 @@ test('loads live data and reports unavailable AI without substituting fake analy
 });
 
 test('labels missing statements as partial and keeps their warnings visible on data tabs', async () => {
-  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 404 })
+    .mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [] })
     .mockResolvedValueOnce({ ok: true, json: async () => [] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ companyName: 'Partial Co' }] });
@@ -337,4 +339,62 @@ test('labels missing statements as partial and keeps their warnings visible on d
   expect(await screen.findByText('Demo Data:')).toBeInTheDocument();
   expect(screen.queryByText(/partial financial statements for part/i)).not.toBeInTheDocument();
   await screen.findByRole('button', { name: 'Fetch Data' });
+});
+
+test('loads the unified endpoint and scopes the memo and Q&A history to the searched company', async () => {
+  const period = {
+    date: '2024-12-31', period: 'FY',
+    incomeStatement: { revenue: 120e6, grossProfit: 60e6, operatingExpenses: 20e6, ebitda: 30e6, depreciationAndAmortization: 4e6 },
+    balanceSheet: { totalCurrentAssets: 15e6, totalCurrentLiabilities: 10e6 },
+    cashFlow: { capitalExpenditure: 4e6, freeCashFlow: 15e6 }
+  };
+  const respond = (data) => Promise.resolve({ ok: true, json: async () => data });
+  global.fetch.mockImplementation((url, request) => {
+    if (url.endsWith('/company/FIRST')) return respond({
+      profile: { name: 'First Co' }, quote: { price: 25, sharesOutstanding: 10e6, marketCap: 250e6 },
+      financials: { source: 'sec', currency: 'USD', annual: [period], quarterly: [], ltm: null }
+    });
+    if (url.endsWith('/company/NEXT')) return respond({
+      profile: { name: 'Next Co' }, quote: { price: 12, currency: 'USD' },
+      financials: { annual: [], quarterly: [], ltm: null },
+      warnings: ['Financial statements unavailable']
+    });
+    if (url.endsWith('/ai-analysis')) {
+      const { task } = JSON.parse(request.body);
+      if (task === 'memo') return respond({ provider: 'anthropic', result: {
+        summary: 'First Co memo.', bullThesis: [], bearThesis: [], moat: 'Moat', risks: [], valuationTakeaway: 'Takeaway'
+      } });
+      if (task === 'qa') return respond({ provider: 'anthropic', result: { answer: 'First Co answer.', citedMetrics: ['FY 2024 Revenue'] } });
+      return respond({ content: [{ text: JSON.stringify(validAssumptions) }] });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'first{enter}');
+  await screen.findByText('AI-powered DCF assumptions generated.');
+  expect(global.fetch).toHaveBeenCalledWith(`${API_BASE_URL}/api/company/FIRST`, undefined);
+  userEvent.click(screen.getByRole('button', { name: 'Financials' }));
+  userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
+  expect(await screen.findByText('First Co memo.')).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'How has free cash flow changed year over year?' }));
+  expect(await screen.findByText('FY 2024 Revenue')).toBeInTheDocument();
+
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  userEvent.click(screen.getByRole('button', { name: 'Financials' }));
+  expect(screen.getByText('First Co memo.')).toBeInTheDocument();
+  expect(screen.getByText('First Co answer.')).toBeInTheDocument();
+
+  userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
+  const input = screen.getByRole('textbox', { name: 'Ticker symbol' });
+  userEvent.clear(input);
+  userEvent.type(input, 'next{enter}');
+  await screen.findByText('Next Co (NEXT)');
+  expect(screen.queryByText('Demo Data:')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+  userEvent.click(screen.getByRole('button', { name: 'Financials' }));
+  expect(screen.getByText('No financial statements were reported for this view.')).toBeInTheDocument();
+  expect(screen.queryByText('First Co memo.')).not.toBeInTheDocument();
+  expect(screen.queryByText('First Co answer.')).not.toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  expect(await screen.findByRole('rowheader', { name: /Next Co.*Target/ })).toBeInTheDocument();
 });

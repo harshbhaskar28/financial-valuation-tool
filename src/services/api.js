@@ -1,5 +1,7 @@
 import { buildFallbackDcfAssumptions } from '../utils/valuation/dcf';
 import { calculateNetDebt, calculateTargetCompsRow } from '../utils/valuation/comps';
+import { computeCommonSize, computeYoYGrowth } from '../utils/financials/ratios';
+import { buildDemoStatements, normalizeLegacyStatements, normalizeStatements, summarizeStatements, toMillions } from './statements';
 
 export const API_BASE_URL = (process.env.REACT_APP_API_URL || 'https://financial-valuation-backend-ebwf.onrender.com').replace(/\/+$/, '');
 
@@ -30,7 +32,7 @@ const PEER_GROUPS = [
 
 export const buildDemoCompanyData = (ticker) => {
   const symbol = normalizeTicker(ticker);
-  return {
+  const data = {
     ticker: symbol,
     name: `${symbol} Corporation`,
     industry: 'Technology',
@@ -55,6 +57,7 @@ export const buildDemoCompanyData = (ticker) => {
     fiftyTwoWeekHigh: 175,
     fiftyTwoWeekLow: 120
   };
+  return { ...data, statements: buildDemoStatements(data.financials) };
 };
 
 export const buildDemoCompData = (ticker) => {
@@ -129,8 +132,44 @@ const valuationIncome = (income, cashFlow) => ({
   dividendsPaid: inMillions(cashFlow.dividendsPaid)
 });
 
-export const fetchCompanyFinancials = async (ticker) => {
-  const symbol = normalizeTicker(ticker);
+const fetchUnifiedCompany = async (symbol) => {
+  const payload = await requestJson(`company/${encodeURIComponent(symbol)}`);
+  if (!payload?.profile || !payload.quote || !Array.isArray(payload.financials?.annual) ||
+      !Array.isArray(payload.financials.quarterly)) {
+    throw new Error(`No company response found for ${symbol}`);
+  }
+  const { profile, quote, warnings } = payload;
+  const statements = normalizeStatements(payload.financials);
+  const price = Number.isFinite(quote.price) ? quote.price : null;
+  const marketCap = toMillions(quote.marketCap);
+  const financials = summarizeStatements(statements.annual);
+  const { ebit, netIncome, dividendsPaid } = financials[financials.length - 1] ?? {};
+  return {
+    data: {
+      ticker: symbol,
+      name: profile.name || `${symbol} Corporation`,
+      industry: profile.industry || 'Unclassified',
+      sector: profile.sector || 'Unclassified',
+      financials,
+      statements,
+      currentPrice: price,
+      quoteCurrency: quote.currency ?? null,
+      sharesOutstanding: toMillions(quote.sharesOutstanding) ?? (marketCap !== null && price > 0 ? marketCap / price : null),
+      marketCap,
+      enterpriseValue: toMillions(quote.enterpriseValue),
+      ebit,
+      netIncome,
+      dividendsPaid,
+      fiftyTwoWeekHigh: asNumber(quote.fiftyTwoWeekHigh),
+      fiftyTwoWeekLow: asNumber(quote.fiftyTwoWeekLow)
+    },
+    isDemo: false,
+    error: null,
+    warnings: Array.isArray(warnings) ? warnings : []
+  };
+};
+
+const fetchLegacyCompany = async (symbol) => {
   try {
     const [incomeData, balanceData, cashFlowData, profileData] = await Promise.all([
       fetchTickerData('income-statement', symbol),
@@ -138,43 +177,25 @@ export const fetchCompanyFinancials = async (ticker) => {
       fetchOptionalTickerData('cash-flow', symbol),
       fetchOptionalTickerData('profile', symbol)
     ]);
-    const warnings = [];
-    if (!balanceData.some((row) => row?.dataAvailable !== false && row)) warnings.push('Balance sheet data was unavailable; working capital defaults to $0.');
-    if (!cashFlowData.some((row) => row?.dataAvailable !== false && row)) warnings.push('Cash flow statement data was unavailable; CapEx and FCF default to $0.');
-    if (!profileData.length) warnings.push('Company profile data was unavailable; market figures use illustrative defaults.');
-    const financials = incomeData.slice(0, 5).map((item, idx) => {
-      const cf = statementForPeriod(cashFlowData, item, idx);
-      const bs = statementForPeriod(balanceData, item, idx);
-      return {
-        year: new Date(item.date).getFullYear(),
-        revenue: (item.revenue / 1000000) || 0,
-        cogs: (item.costOfRevenue / 1000000) || 0,
-        grossProfit: (item.grossProfit / 1000000) || 0,
-        opex: ((item.operatingExpenses || item.sellingGeneralAndAdministrativeExpenses) / 1000000) || 0,
-        ebitda: (item.ebitda / 1000000) || 0,
-        capex: Math.abs((cf.capitalExpenditure / 1000000) || 0),
-        nwc: ((bs.totalCurrentAssets - bs.totalCurrentLiabilities) / 1000000) || 0,
-        fcf: ((cf.freeCashFlow / 1000000) || 0),
-        rdExpense: ((item.researchAndDevelopmentExpenses / 1000000) || 0),
-        sgaExpense: ((item.sellingGeneralAndAdministrativeExpenses / 1000000) || 0),
-        depAmort: ((item.depreciationAndAmortization / 1000000) || 0),
-        ...valuationIncome(item, cf),
-        ...balanceValues(bs)
-      };
-    }).reverse();
-
     const [profile = {}] = profileData;
-    const latest = financials[financials.length - 1];
-    const { totalDebt, cashAndCashEquivalents, ebit, netIncome, dividendsPaid } = latest;
-    const netDebt = calculateNetDebt(latest);
+    const statements = normalizeLegacyStatements(incomeData, balanceData, cashFlowData, profile);
+    const warnings = [];
+    if (statements.missingStatements.includes('balanceSheet')) warnings.push('Balance sheet data was unavailable; working capital defaults to $0.');
+    if (statements.missingStatements.includes('cashFlow')) warnings.push('Cash flow statement data was unavailable; CapEx and FCF default to $0.');
+    if (!profileData.length) warnings.push('Company profile data was unavailable; market figures use illustrative defaults.');
     const marketCap = profileData.length ? inMillions(profile.mktCap) : 15000;
     const currentPrice = profileData.length ? asNumber(profile.price) : 150;
+    const financials = summarizeStatements(statements.annual, true);
+    const { totalDebt, cashAndCashEquivalents, ebit, netIncome, dividendsPaid } = financials[financials.length - 1];
+    const netDebt = calculateNetDebt({ totalDebt, cashAndCashEquivalents });
     const companyInfo = {
       ticker: symbol,
       name: profile.companyName || `${symbol} Corporation`,
       industry: profile.industry || 'Technology',
       sector: profile.sector || 'Technology',
       financials,
+      statements,
+      quoteCurrency: profile.currency,
       currentPrice,
       sharesOutstanding: inMillions(profile.sharesOutstanding) ?? (marketCap !== null && currentPrice > 0 ? marketCap / currentPrice : null),
       marketCap,
@@ -193,6 +214,15 @@ export const fetchCompanyFinancials = async (ticker) => {
     return { data: companyInfo, isDemo: false, error: null, warnings };
   } catch (error) {
     return { data: buildDemoCompanyData(symbol), isDemo: true, error: error.message, warnings: [] };
+  }
+};
+
+export const fetchCompanyFinancials = async (ticker) => {
+  const symbol = normalizeTicker(ticker);
+  try {
+    return await fetchUnifiedCompany(symbol);
+  } catch {
+    return fetchLegacyCompany(symbol);
   }
 };
 
@@ -241,10 +271,51 @@ const requestAI = async (prompt, maxTokens) => {
   return { text, provider: data.provider || 'anthropic' };
 };
 
+const requestStructuredAI = (body) => requestJson('ai-analysis', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body)
+});
+
+const isText = (value) => typeof value === 'string' && !!value.trim();
+const isTextList = (value) => Array.isArray(value) && value.every(isText);
+
+export const fetchAIMemo = async (company) => {
+  try {
+    const data = await requestStructuredAI({ task: 'memo', ticker: company.ticker });
+    const memo = data?.result;
+    if (!['summary', 'moat', 'valuationTakeaway'].every((field) => isText(memo?.[field])) ||
+        !['bullThesis', 'bearThesis', 'risks'].every((field) => isTextList(memo?.[field]))) {
+      throw new Error(getApiErrorMessage(data, 'No complete investment memo returned'));
+    }
+    return { memo, source: 'ai', provider: data.provider ?? null, error: null };
+  } catch (error) {
+    return { memo: null, source: 'unavailable', provider: null, error: `AI memo unavailable: ${error.message}` };
+  }
+};
+
+export const askAIAnalyst = async (company, question) => {
+  try {
+    const data = await requestStructuredAI({ task: 'qa', ticker: company.ticker, question });
+    const result = data?.result;
+    if (!isText(result?.answer) || !isTextList(result?.citedMetrics)) {
+      throw new Error(getApiErrorMessage(data, 'No analyst answer returned'));
+    }
+    return { answer: result.answer, citedMetrics: result.citedMetrics, provider: data.provider ?? null, error: null };
+  } catch (error) {
+    return { answer: null, citedMetrics: [], provider: null, error: `AI Q&A unavailable: ${error.message}` };
+  }
+};
+
+const summaryAmount = (value, currency) => Number.isFinite(value) ? `${currency} ${value.toFixed(0)}M` : 'N/A';
+const summaryPercent = (value) => Number.isFinite(value) ? `${value.toFixed(1)}%` : 'N/A';
+
 const requestDcfAssumptions = async (company) => {
-  const financialSummary = company.financials.map(f =>
-    `${f.year}: Revenue $${f.revenue.toFixed(0)}M (YoY: ${f.year > company.financials[0].year ? ((f.revenue / company.financials[company.financials.findIndex(x => x.year === f.year - 1)]?.revenue - 1) * 100).toFixed(1) : 'N/A'}%), EBITDA Margin: ${(f.ebitda / f.revenue * 100).toFixed(1)}%`
-  ).join('; ');
+  const financialSummary = company.financials.map(f => {
+    const prior = company.financials.find((row) => row.year === f.year - 1);
+    return `${f.year}: Revenue ${summaryAmount(f.revenue, company.statements?.currency ?? 'currency units')}` +
+      ` (YoY: ${summaryPercent(computeYoYGrowth(f.revenue, prior?.revenue))}), EBITDA Margin: ${summaryPercent(computeCommonSize(f.ebitda, f.revenue))}`;
+  }).join('; ');
   const { text, provider } = await requestAI(`You are a financial analyst. Based on this company's financial data, recommend DCF assumptions. Company: ${company.name}, Industry: ${company.industry}, Financials: ${financialSummary}.
 
 Return ONLY a JSON object with these exact keys (no additional text):
@@ -296,8 +367,9 @@ export const fetchAIAssumptions = async (company) => {
 };
 
 const requestDetailedInsights = (company) => {
+  const money = (value) => summaryAmount(value, company.statements?.currency ?? 'currency units');
   const financialSummary = company.financials.map(f =>
-    `${f.year}: Rev $${f.revenue.toFixed(0)}M, COGS $${f.cogs.toFixed(0)}M, OpEx $${f.opex.toFixed(0)}M (R&D: $${f.rdExpense.toFixed(0)}M, SG&A: $${f.sgaExpense.toFixed(0)}M), EBITDA $${f.ebitda.toFixed(0)}M, FCF $${f.fcf.toFixed(0)}M`
+    `${f.year}: Rev ${money(f.revenue)}, COGS ${money(f.cogs)}, OpEx ${money(f.opex)} (R&D: ${money(f.rdExpense)}, SG&A: ${money(f.sgaExpense)}), EBITDA ${money(f.ebitda)}, FCF ${money(f.fcf)}`
   ).join('; ');
   return requestAI(`Provide a detailed M&A financial analysis for ${company.name} (${company.ticker}) in the ${company.industry} industry.
 

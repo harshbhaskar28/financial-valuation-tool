@@ -1,8 +1,10 @@
 import {
   API_BASE_URL,
+  askAIAnalyst,
   buildDemoCompanyData,
   buildDemoCompData,
   fetchAIAssumptions,
+  fetchAIMemo,
   fetchCompanyFinancials,
   fetchComparableCompany,
   fetchDetailedAIInsights,
@@ -47,12 +49,13 @@ test('reads and normalizes a configured API base URL', () => {
 });
 
 test('fetches all four live datasets and returns normalized financials oldest first', async () => {
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 404 });
   [income, balance, cashFlow, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
 
   const result = await fetchCompanyFinancials(' test ');
 
   expect(global.fetch.mock.calls.map(([url]) => url)).toEqual(
-    ['income-statement', 'balance-sheet', 'cash-flow', 'profile'].map((endpoint) => `${API_BASE_URL}/api/${endpoint}/TEST`)
+    ['company', 'income-statement', 'balance-sheet', 'cash-flow', 'profile'].map((endpoint) => `${API_BASE_URL}/api/${endpoint}/TEST`)
   );
   expect(result).toEqual({
     isDemo: false,
@@ -80,6 +83,7 @@ test('fetches all four live datasets and returns normalized financials oldest fi
 });
 
 test('falls back to demo company data when a required dataset is empty', async () => {
+  global.fetch.mockResolvedValueOnce(mockResponse({ unexpected: true }));
   [[], balance, cashFlow, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
 
   await expect(fetchCompanyFinancials('test')).resolves.toEqual({
@@ -91,6 +95,7 @@ test('falls back to demo company data when a required dataset is empty', async (
 });
 
 test('keeps live income and cash flow when the balance sheet is empty', async () => {
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 404 });
   [income, [], cashFlow, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
 
   await expect(fetchCompanyFinancials('test')).resolves.toMatchObject({
@@ -98,7 +103,11 @@ test('keeps live income and cash flow when the balance sheet is empty', async ()
       financials: [
         { year: 2023, revenue: 100, nwc: 0, capex: 2, fcf: 12 },
         { year: 2024, revenue: 120, nwc: 0, capex: 4, fcf: 16 }
-      ]
+      ],
+      statements: { missingStatements: ['balanceSheet'], annual: [
+        { balanceSheet: { totalAssets: null }, missingStatements: ['balanceSheet'] },
+        { balanceSheet: { totalAssets: null }, missingStatements: ['balanceSheet'] }
+      ] }
     },
     isDemo: false,
     error: null,
@@ -107,6 +116,7 @@ test('keeps live income and cash flow when the balance sheet is empty', async ()
 });
 
 test.each([[[]], [null]])('keeps live income and balance sheet when cash flow is empty or missing (%j)', async (payload) => {
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 404 });
   [income, balance, payload, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
 
   await expect(fetchCompanyFinancials('test')).resolves.toMatchObject({
@@ -142,6 +152,65 @@ test.each([
   expect(data).toMatchObject(failedEndpoint === 'profile'
     ? { marketCap: 15000, currentPrice: 150, sharesOutstanding: 100 }
     : { marketCap: 1000, currentPrice: 25, sharesOutstanding: 40 });
+});
+
+test('uses the unified endpoint, converts units without filling gaps, and retains fiscal sequence', async () => {
+  const period = (date, period) => ({
+    date, period, missingStatements: ['balanceSheet'],
+    incomeStatement: { revenue: 120e6, netIncome: -4e6, eps: -0.2, dilutedShares: 20e6, grossProfit: null },
+    cashFlow: { capitalExpenditure: 0 }
+  });
+  global.fetch.mockResolvedValueOnce(mockResponse({
+    profile: { name: 'Unified Co', industry: 'Retail', sector: 'Consumer' },
+    quote: { price: 25, currency: 'EUR', sharesOutstanding: 20e6, marketCap: 500e6 },
+    financials: {
+      source: 'sec', currency: 'EUR', missingStatements: ['balanceSheet'],
+      annual: [period('2024-12-31', 'FY'), period('2023-12-31', 'FY')],
+      quarterly: [period('2025-06-30', 'Q'), period('2025-03-31', 'Q')],
+      ltm: period('2025-06-30', 'LTM')
+    },
+    warnings: ['Missing statements: balanceSheet']
+  }));
+  const { data, isDemo, warnings } = await fetchCompanyFinancials(' test ');
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  expect(global.fetch).toHaveBeenCalledWith(`${API_BASE_URL}/api/company/TEST`, undefined);
+  expect(isDemo).toBe(false);
+  expect(warnings).toEqual(['Missing statements: balanceSheet']);
+  expect(data).toMatchObject({
+    ticker: 'TEST', name: 'Unified Co', currentPrice: 25, sharesOutstanding: 20, marketCap: 500,
+    financials: [{ year: 2023, grossProfit: null, capex: 0 }, { year: 2024, revenue: 120, nwc: null }],
+    statements: {
+      source: 'sec', currency: 'EUR', missingStatements: ['balanceSheet'],
+      quarterly: [{ date: '2025-03-31' }, { date: '2025-06-30' }],
+      ltm: {
+        period: 'LTM', incomeStatement: { netIncome: -4, eps: -0.2, dilutedShares: 20, grossProfit: null },
+        cashFlow: { capitalExpenditure: 0, freeCashFlow: null }, balanceSheet: { totalAssets: null }
+      }
+    }
+  });
+});
+
+test('matches legacy periods by fiscal date instead of borrowing numbers from a neighboring year', async () => {
+  global.fetch.mockResolvedValueOnce(mockResponse(null));
+  [income, [{ ...balance[0], date: income[0].date }], cashFlow, profile]
+    .forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
+
+  const { data } = await fetchCompanyFinancials('test');
+  expect(data.statements.annual).toMatchObject([
+    { date: '2023-12-31', balanceSheet: { totalCurrentAssets: null }, missingStatements: ['balanceSheet'] },
+    { date: '2024-12-31', balanceSheet: { totalCurrentAssets: 30 } }
+  ]);
+});
+
+test('demo statements reconcile annual and quarterly flows and use point-in-time balances', () => {
+  const { statements } = buildDemoCompanyData('test');
+  expect(statements).toMatchObject({ source: 'demo', currency: 'USD', missingStatements: [] });
+  expect(statements.annual).toHaveLength(5);
+  expect(statements.quarterly).toHaveLength(8);
+  const annual = statements.annual[4];
+  expect(statements.ltm).toEqual({ ...annual, period: 'LTM' });
+  expect(statements.quarterly.slice(-4).reduce((sum, row) => sum + row.cashFlow.freeCashFlow, 0)).toBeCloseTo(annual.cashFlow.freeCashFlow);
+  expect(statements.quarterly[7].balanceSheet).toEqual(annual.balanceSheet);
 });
 
 test('falls back to demo company data after a network error', async () => {
@@ -286,5 +355,34 @@ test.each([
   await expect(fetchDetailedAIInsights(company)).resolves.toEqual({
     text: null,
     error: `AI insights are temporarily unavailable: ${code}: ${message}`
+  });
+});
+
+test('posts exact memo and Q&A tasks and returns structured results', async () => {
+  const company = buildDemoCompanyData('TEST');
+  const memo = { summary: 'Summary', bullThesis: ['Growth'], bearThesis: ['Debt'], moat: 'Distribution', risks: ['Costs'], valuationTakeaway: 'Watch earnings' };
+  const qa = { answer: 'Sales rose.', citedMetrics: ['Revenue FY 2024'] };
+  global.fetch.mockResolvedValueOnce(mockResponse({ result: memo, provider: 'anthropic' }))
+    .mockResolvedValueOnce(mockResponse({ result: qa, provider: 'anthropic' }));
+
+  await expect(fetchAIMemo(company)).resolves.toEqual({ memo, source: 'ai', provider: 'anthropic', error: null });
+  await expect(askAIAnalyst(company, 'How did sales change?')).resolves.toEqual({ ...qa, provider: 'anthropic', error: null });
+  const calls = global.fetch.mock.calls.map(([url, { method, headers, body }]) => [url, method, headers['Content-Type'], JSON.parse(body)]);
+  expect(calls).toEqual([
+    [`${API_BASE_URL}/api/ai-analysis`, 'POST', 'application/json', { task: 'memo', ticker: 'TEST' }],
+    [`${API_BASE_URL}/api/ai-analysis`, 'POST', 'application/json', { task: 'qa', ticker: 'TEST', question: 'How did sales change?' }]
+  ]);
+});
+
+test('structured AI returns honest error states for unconfigured or empty responses', async () => {
+  const company = buildDemoCompanyData('TEST');
+  global.fetch.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ code: 'AI_NOT_CONFIGURED', error: 'No key configured' }) })
+    .mockResolvedValueOnce(mockResponse({ result: { answer: '', citedMetrics: [] } }));
+
+  await expect(fetchAIMemo(company)).resolves.toEqual({
+    memo: null, source: 'unavailable', provider: null, error: 'AI memo unavailable: AI_NOT_CONFIGURED: No key configured'
+  });
+  await expect(askAIAnalyst(company, 'How did sales change?')).resolves.toEqual({
+    answer: null, citedMetrics: [], provider: null, error: 'AI Q&A unavailable: No analyst answer returned'
   });
 });

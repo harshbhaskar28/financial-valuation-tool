@@ -1,11 +1,11 @@
 import React from 'react';
 import { Loader, Search } from 'lucide-react';
-import { formatCurrency, formatNumber } from '../../utils/formatters';
+import { formatSignedCurrency } from '../../utils/formatters';
 
-export default function CompanySearchTab({ ticker, onTickerChange, onSearch, companyData, isDemoData, dataWarnings, loading, loadingAI, recentTickers, aiAssumptionsStatus }) {
-  const hasPartialData = dataWarnings.length > 0;
-  const loadedHeading = hasPartialData ? 'Data Loaded with Partial Financial Statements'
-    : isDemoData ? 'Demo Financials Loaded' : '✓ Data Loaded Successfully';
+export default function CompanySearchTab({ ticker, onTickerChange, onSearch, companyData, isDemoData, dataWarnings, loading, recentTickers, aiAssumptionsStatus }) {
+  const hasWarnings = dataWarnings.length > 0;
+  const loadedHeading = companyData?.statements.missingStatements.length ? 'Data Loaded with Partial Financial Statements'
+    : hasWarnings ? 'Data Loaded with Notes' : isDemoData ? 'Demo Financials Loaded' : '✓ Data Loaded Successfully';
 
   return (
     <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
@@ -21,7 +21,7 @@ export default function CompanySearchTab({ ticker, onTickerChange, onSearch, com
         />
         <button
           type="submit"
-          disabled={!ticker.trim() || loading || loadingAI}
+          disabled={!ticker.trim() || loading}
           className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 disabled:from-gray-300 disabled:to-gray-400 disabled:cursor-not-allowed flex items-center gap-2 font-medium shadow-md hover:shadow-lg transition-all duration-200 transform hover:scale-105 disabled:transform-none disabled:shadow-none"
         >
           {loading ? (
@@ -45,7 +45,7 @@ export default function CompanySearchTab({ ticker, onTickerChange, onSearch, com
             <button
               key={symbol}
               type="button"
-              disabled={loading || loadingAI}
+              disabled={loading}
               onClick={() => onSearch(symbol)}
               className="px-3 py-1 text-sm font-medium text-blue-700 bg-blue-50 rounded-md hover:bg-blue-100 disabled:opacity-50"
             >
@@ -72,11 +72,11 @@ export default function CompanySearchTab({ ticker, onTickerChange, onSearch, com
 
       {companyData && (
         <div className={`mt-6 p-5 bg-gradient-to-r border rounded-xl shadow-sm ${
-          hasPartialData ? 'from-amber-50 to-amber-100 border-amber-300 text-amber-900'
+          hasWarnings ? 'from-amber-50 to-amber-100 border-amber-300 text-amber-900'
             : 'from-green-50 to-green-100 border-green-300 text-green-900'
         }`}>
           <h3 className="font-semibold">{loadedHeading}</h3>
-          {hasPartialData && (
+          {hasWarnings && (
             <ul className="mt-2 text-sm list-disc pl-5">
               {dataWarnings.map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
@@ -92,15 +92,15 @@ export default function CompanySearchTab({ ticker, onTickerChange, onSearch, com
             </div>
             <div>
               <span className="text-gray-600">Current Price:</span>
-              <span className="ml-2 font-semibold">{formatCurrency(companyData.currentPrice, 2)}</span>
+              <span className="ml-2 font-semibold">{formatSignedCurrency(companyData.currentPrice, 2, companyData.quoteCurrency)}</span>
             </div>
             <div>
               <span className="text-gray-600">Shares Outstanding:</span>
-              <span className="ml-2 font-semibold">{formatNumber(companyData.sharesOutstanding, 1)}M</span>
+              <span className="ml-2 font-semibold">{Number.isFinite(companyData.sharesOutstanding) ? `${formatSignedCurrency(companyData.sharesOutstanding, 1, null)}M` : '—'}</span>
             </div>
             <div>
               <span className="text-gray-600">Market Cap:</span>
-              <span className="ml-2 font-semibold">{formatCurrency(companyData.marketCap, 0)}M</span>
+              <span className="ml-2 font-semibold">{Number.isFinite(companyData.marketCap) ? `${formatSignedCurrency(companyData.marketCap, 0, companyData.quoteCurrency)}M` : '—'}</span>
             </div>
             <div>
               <span className="text-gray-600">Years of Data:</span>

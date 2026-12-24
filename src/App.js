@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import AlertBanner from './components/common/AlertBanner';
 import CompsTab from './components/comps/CompsTab';
 import DcfTab from './components/dcf/DcfTab';
+import { useAnalyst } from './components/financials/AiMemoPanel';
 import FinancialsTab from './components/financials/FinancialsTab';
 import Header from './components/layout/Header';
 import TabNav from './components/layout/TabNav';
 import CompanySearchTab from './components/search/CompanySearchTab';
 import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
-import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany, fetchDetailedAIInsights } from './services/api';
+import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
 import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from './utils/valuation/dcf';
 
@@ -34,13 +35,11 @@ export default function App() {
   const [aiAssumptionsStatus, setAiAssumptionsStatus] = useState({ source: null, provider: null, error: null });
   const [comps, setComps] = useState([]);
   const [historicalBands, setHistoricalBands] = useState({});
-  const [aiInsight, setAiInsight] = useState('');
-  const [aiError, setAiError] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [loadingAI, setLoadingAI] = useState(false);
   const [loadingComparable, setLoadingComparable] = useState(false);
   const [compTicker, setCompTicker] = useState('');
   const [recentTickers, setRecentTickers] = useState(readRecentTickers);
+  const analyst = useAnalyst(companyData);
 
   useEffect(() => {
     try {
@@ -52,7 +51,7 @@ export default function App() {
 
   const searchCompany = async (input) => {
     const symbol = input.trim().toUpperCase();
-    if (!symbol || loading || loadingAI || loadingComparable) return;
+    if (!symbol || loading || loadingComparable) return;
 
     setTicker(symbol);
     setNotification(null);
@@ -69,31 +68,16 @@ export default function App() {
       setDataWarnings(warnings);
       if (isDemo) setNotification({ type: 'warning', message: `Could not load live financials for ${symbol}. ${error}` });
       setRecentTickers((previous) => [symbol, ...previous.filter((item) => item !== symbol)].slice(0, RECENT_TICKERS_LIMIT));
-      setAiInsight('');
-      setAiError(null);
       setAiAssumptionsStatus({ source: null, provider: null, error: null });
       setDcfAssumptions({ ...DEFAULT_DCF_ASSUMPTIONS, sharesOutstanding: data.sharesOutstanding });
 
-      const { assumptions, reasoning, ...status } = await fetchAIAssumptions(data);
-      setDcfAssumptions(assumptions);
-      setAiAssumptionsStatus(status);
-      setAiInsight(reasoning);
+      if (canModelDcf(data)) {
+        const { assumptions, source, provider, error, reasoning } = await fetchAIAssumptions(data);
+        setDcfAssumptions(assumptions);
+        setAiAssumptionsStatus({ source, provider, error, reasoning });
+      }
     } finally {
       setLoading(false);
-    }
-  };
-
-  const generateDetailedInsights = async () => {
-    if (!companyData || loading || loadingAI) return;
-
-    setLoadingAI(true);
-    setAiError(null);
-    try {
-      const { text, error } = await fetchDetailedAIInsights(companyData);
-      setAiInsight(text);
-      setAiError(error);
-    } finally {
-      setLoadingAI(false);
     }
   };
 
@@ -129,10 +113,12 @@ export default function App() {
     }
   };
 
+  const dcfAvailable = canModelDcf(companyData);
+
   const getExportParams = () => ({
-    companyData, dcfAssumptions, dcfResults: calculateDCF(companyData, dcfAssumptions),
-    sensitivityData: generateSensitivityGrid(companyData, dcfAssumptions),
-    comps, aiInsight, isDemoData, dataWarnings
+    companyData, dcfAssumptions, dcfResults: dcfAvailable ? calculateDCF(companyData, dcfAssumptions) : null,
+    sensitivityData: dcfAvailable ? generateSensitivityGrid(companyData, dcfAssumptions) : null,
+    comps, aiInsight: analyst.memo?.memo.summary || aiAssumptionsStatus.reasoning || '', isDemoData, dataWarnings
   });
 
   const handleExport = async (format, download) => {
@@ -148,7 +134,7 @@ export default function App() {
       <div className="max-w-7xl mx-auto">
         <Header
           companyData={companyData}
-          onExportCsv={() => handleExport('CSV', () => exportValuationCsv(companyData, calculateDCF(companyData, dcfAssumptions)))}
+          onExportCsv={dcfAvailable ? () => handleExport('CSV', () => exportValuationCsv(companyData, calculateDCF(companyData, dcfAssumptions))) : undefined}
           onExportExcel={() => handleExport('Excel', async () => {
             const { exportValuationExcel } = await import('./utils/export/excelExport');
             exportValuationExcel(getExportParams());
@@ -172,9 +158,9 @@ export default function App() {
           )}
           {dataWarnings.length > 0 && (
             <AlertBanner type="warning">
-              <strong>Partial financial statements for {companyData.ticker}.</strong>{' '}
+              <strong>{companyData.statements.missingStatements.length ? 'Partial financial statements' : 'Data notes'} for {companyData.ticker}.</strong>{' '}
               {activeTab === 'search' ? (
-                'See the statement details below.'
+                'See details below.'
               ) : (
                 <ul className="list-disc pl-5">
                   {dataWarnings.map((warning) => <li key={warning}>{warning}</li>)}
@@ -191,21 +177,19 @@ export default function App() {
               isDemoData={isDemoData}
               dataWarnings={dataWarnings}
               loading={loading || loadingComparable}
-              loadingAI={loadingAI}
               recentTickers={recentTickers}
               aiAssumptionsStatus={aiAssumptionsStatus}
             />
           )}
           {activeTab === 'financials' && companyData && (
             <FinancialsTab
+              key={companyData.ticker}
               companyData={companyData}
-              aiInsight={aiInsight}
-              aiError={aiError}
-              loadingAI={loading || loadingAI}
-              onGenerateInsights={generateDetailedInsights}
+              analyst={analyst}
+              loading={loading}
             />
           )}
-          {companyData && (
+          {dcfAvailable && (
             <DcfTab
               key={`${companyData.ticker}:${loading}`}
               active={activeTab === 'dcf'}
@@ -215,6 +199,9 @@ export default function App() {
               aiAssumptionsStatus={aiAssumptionsStatus}
               loading={loading}
             />
+          )}
+          {activeTab === 'dcf' && companyData && !dcfAvailable && (
+            <AlertBanner type="info">Annual financials, share count, and a share price are required for this DCF view.</AlertBanner>
           )}
           {activeTab === 'comps' && companyData && (
             <CompsTab
@@ -241,4 +228,10 @@ export default function App() {
       </div>
     </div>
   );
+}
+
+function canModelDcf(company) {
+  const latest = company?.financials[company.financials.length - 1];
+  return latest?.revenue > 0 && company.sharesOutstanding > 0 && company.currentPrice > 0 &&
+    [latest.grossProfit, latest.opex, latest.ebitda, latest.capex, latest.nwc, latest.depAmort].every(Number.isFinite);
 }

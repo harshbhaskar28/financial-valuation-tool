@@ -22,3 +22,21 @@ export const formatPercent = (value, decimals = 1) => {
     maximumFractionDigits: decimals
   }) + '%';
 };
+
+const formatSignedNumber = (value, decimals) => value.toLocaleString('en-US', {
+  minimumFractionDigits: decimals,
+  maximumFractionDigits: decimals
+});
+
+export const formatSignedCurrency = (value, decimals = 0, currency = 'USD') => {
+  if (!Number.isFinite(value)) return '—';
+  const sign = value < 0 ? '−' : '';
+  const prefix = currency === 'USD' ? '$' : currency ? `${currency} ` : '';
+  return sign + prefix + formatSignedNumber(Math.abs(value), decimals);
+};
+
+export const formatNullablePercent = (value, decimals = 1) =>
+  Number.isFinite(value) ? `${formatSignedNumber(value, decimals)}%` : '—';
+
+export const formatMultiple = (value, decimals = 2) =>
+  Number.isFinite(value) ? `${formatSignedNumber(value, decimals)}×` : '—';
