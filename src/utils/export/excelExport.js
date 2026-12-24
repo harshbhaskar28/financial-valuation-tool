@@ -15,6 +15,7 @@ const DISCOUNT_ROW = 39;
 const PV_ROW = 40;
 const BRIDGE_START = 43;
 const PRICE_ROW = BRIDGE_START + VALUATION_ROWS.length - 1;
+const BRIDGE_CELLS = BRIDGE_INPUTS.map((_, index) => `$B$${11 + index}`);
 
 const numeric = (value, z = NUMBER) => Number.isFinite(value) ? { t: 'n', v: value, z } : undefined;
 const formula = (f, value, z = NUMBER) => Number.isFinite(value) ? { t: 'n', f, v: value, z } : { t: 's', f, v: '', z };
@@ -23,6 +24,8 @@ const modelFormula = (f, value, z = NUMBER) => Number.isFinite(value)
   : { t: 'e', f, v: EXCEL_NA, z };
 const column = (index) => XLSX.utils.encode_col(index);
 const dcfRef = (address) => `'DCF Model'!${address}`;
+const requireNumbers = (addresses, expression) =>
+  `IF(AND(${addresses.map((address) => `ISNUMBER(${address})`).join(',')}),${expression},NA())`;
 
 function appendSheet(workbook, name, rows, widths) {
   const sheet = XLSX.utils.aoa_to_sheet(rows);
@@ -126,7 +129,7 @@ function buildDcf(financials, results) {
     terminalValue,
     `IF(AND(ISNUMBER($B$3),$B$3>-1),${col}44/(1+$B$3)^(${discountPeriod}),NA())`,
     `${col}43+${col}45`,
-    '$B$11', '$B$12', '$B$13', '$B$14',
+    ...BRIDGE_CELLS.map((address) => requireNumbers([address], address)),
     `${col}46-${col}47+${col}48-${col}49-${col}50`,
     `IF($B$7>0,${col}51/$B$7,NA())`
   ];
@@ -144,7 +147,12 @@ function buildDcf(financials, results) {
     ['Base Gross Margin', formula(`IFERROR((${history('D')}+${history('N')})/${history('B')},0)`, results.grossMargin, PERCENT)],
     ['Mid-Year Convention', Boolean(assumptions.midYearConvention)],
     ['Base Operating NWC ($M)', formula(history('O'), fullProjections[0].nwcBalance - fullProjections[0].nwcChange)],
-    ...BRIDGE_INPUTS.map(([label, key]) => [label, numeric(results.bridge[key])]),
+    ...BRIDGE_INPUTS.map(([label, key], index) => [
+      label, numeric(results.bridge[key]),
+      ...(index === 0 ? [
+        undefined, 'Net Debt ($M)', modelFormula(requireNumbers(BRIDGE_CELLS.slice(0, 2), '$B$11-$B$12'), results.bridge.netDebt)
+      ] : [])
+    ]),
     [],
     ['Forecast Drivers', ...fullProjections.map(({ year }) => year)],
     ...DRIVER_ROWS.map(([label, key]) => [label, ...assumptions[key].map((value) => numeric(value / 100, PERCENT))]),
@@ -183,6 +191,7 @@ function buildSensitivity(results, data, company) {
   const final = (row) => dcfRef(`$${last}$${row}`);
   const baseWacc = dcfRef('$B$3');
   const baseGrowth = dcfRef('$B$4');
+  const bridgeCells = BRIDGE_CELLS.map(dcfRef);
   const axis = (address, value, offset) =>
     modelFormula(`IF(ISNUMBER(${address}),${address}${offset < 0 ? '' : '+'}${offset / 100},NA())`, Number.isFinite(value) ? value / 100 : null, PERCENT);
 
@@ -203,9 +212,10 @@ function buildSensitivity(results, data, company) {
           const terminalRevenue = `${final(REVENUE_ROW)}*(1+${scenarioGrowth})`;
           const terminalFcf = `(${terminalRevenue}*((${final(18)}-${final(21)})*(1-${final(19)})+${final(21)}-${final(20)}-${final(22)})+${final(NWC_ROW)})`;
           const terminalPV = `${terminalFcf}/(${rowWacc}-${scenarioGrowth})/(1+${rowWacc})^(${dcfRef('$B$6')}-${discountShift})`;
-          const bridge = `-${dcfRef('$B$11')}+${dcfRef('$B$12')}-${dcfRef('$B$13')}-${dcfRef('$B$14')}`;
+          const [debt, cash, preferred, minority] = bridgeCells;
+          const bridge = `-${debt}+${cash}-${preferred}-${minority}`;
           return modelFormula(
-            `IF(OR(${rowWacc}<=${scenarioGrowth},${rowWacc}<=-1,${shares}<=0),NA(),(${forecastPV}+${terminalPV}${bridge})/${shares})`,
+            requireNumbers(bridgeCells, `IF(OR(${rowWacc}<=${scenarioGrowth},${rowWacc}<=-1,${shares}<=0),NA(),(${forecastPV}+${terminalPV}${bridge})/${shares})`),
             matrix[index][col], CURRENCY
           );
         })

@@ -108,6 +108,21 @@ test('stores #N/A for invalid perpetuity and sensitivity cells while preserving 
   expect(Sheets.Sensitivity.D5).toMatchObject({ t: 'e', f: expect.stringContaining('$A5<=D$2') });
 });
 
+test.each([
+  ['totalDebt', 11, 47], ['cashAndEquivalents', 12, 48], ['preferredStock', 13, 49], ['minorityInterest', 14, 50]
+])('does not treat a cleared %s input as zero in the equity bridge or sensitivity', (key, input, bridge) => {
+  const results = calculateDCF(companyData, { ...dcfAssumptions, [key]: NaN });
+  const { Sheets } = buildValuationWorkbook({ ...params, dcfResults: results, sensitivityData: undefined });
+  const model = Sheets['DCF Model'];
+  expect(model[`B${input}`]).toBeUndefined();
+  expect(model[`B${bridge}`]).toMatchObject({ t: 'e', f: expect.stringContaining(`ISNUMBER($B$${input})`) });
+  expect(model.B46.v).toBeCloseTo(results.evExitMultiple);
+  expect(model.B51.t).toBe('e');
+  expect(model.C52.t).toBe('e');
+  expect(model.E11.t).toBe(input <= 12 ? 'e' : 'n');
+  expect(Sheets.Sensitivity.D5).toMatchObject({ t: 'e', f: expect.stringContaining(`ISNUMBER('DCF Model'!$B$${input})`) });
+});
+
 test('calculates peer-only median and mean, excluding undefined multiples', () => {
   const peers = [1000, 500, 100].map((revenue, index) => ({
     ...buildDemoCompData(`PEER${index}`), enterpriseValue: 1000, revenue, ebitda: 0
