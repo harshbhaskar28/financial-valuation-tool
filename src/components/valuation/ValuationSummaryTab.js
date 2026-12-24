@@ -60,7 +60,7 @@ function HistoricalBands({ company, defaults, values, onChange, valuations }) {
   );
 }
 
-export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssumptions, comps, historicalBands, onHistoricalBandsChange }) {
+export function buildValuationSummary({ companyData, dcfAvailable, dcfAssumptions, comps, historicalBands }) {
   const bandOverrides = Object.fromEntries(Object.entries(historicalBands).map(([method, values]) => [
     method, Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) => [key, Number(value)]))
   ]));
@@ -79,11 +79,18 @@ export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssu
   const consensus = companyData.consensus ?? null;
   const priceTarget = buildPriceTarget({ rows: data.rows, currentPrice: data.currentPrice, consensus });
 
+  return { data, defaults, historicalMultiples, epv, ddm, consensus, priceTarget, effectiveDcfAssumptions: dcfResults?.assumptions };
+}
+
+export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssumptions, comps, historicalBands, onHistoricalBandsChange }) {
+  const { data, defaults, historicalMultiples, epv, ddm, consensus, priceTarget } = buildValuationSummary({
+    companyData, dcfAvailable, dcfAssumptions, comps, historicalBands
+  });
   return (
     <div className="space-y-6">
       <PriceTargetCard priceTarget={priceTarget} consensus={consensus} currentPrice={data.currentPrice} currency={companyData.quoteCurrency} />
 
-      <section className="bg-white rounded-xl shadow-md border border-gray-200 p-6">
+      <section className="workspace-card p-4 sm:p-6">
         <h2 className="text-xl font-semibold">Valuation Football Field</h2>
         <p className="text-sm text-gray-600 mt-1">Implied equity value per share for {companyData.ticker} across available methods.</p>
         <FootballFieldChart data={data} />
@@ -93,10 +100,10 @@ export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssu
         </p>}
       </section>
 
-      <section className="bg-white rounded-xl shadow-md border border-gray-200 p-6">
+      <section className="workspace-card p-4 sm:p-6">
         <h3 className="font-semibold mb-3">Valuation Reconciliation Summary</h3>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm whitespace-nowrap tabular-nums">
+          <table className="workspace-table w-full text-sm whitespace-nowrap tabular-nums">
             <thead className="bg-gray-50"><tr>
               {['Method', 'Low', 'Mid', 'High', 'Upside/Downside'].map((label, index) => <th key={label} scope="col" className={index ? 'p-3 text-right' : 'p-3 text-left'}>{label}</th>)}
             </tr></thead>
@@ -113,7 +120,7 @@ export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssu
         <p className="mt-3 text-xs text-gray-600">Upside/downside uses the midpoint. DCF bands vary WACC by ±1 percentage point where valid.</p>
       </section>
 
-      <section className="bg-white rounded-xl shadow-md border border-gray-200 p-6">
+      <section className="workspace-card p-4 sm:p-6">
         <h3 className="font-semibold mb-3">Secondary Valuation Methods</h3>
         <div className="grid gap-4 lg:grid-cols-3">
           <HistoricalBands company={companyData} defaults={defaults} values={historicalBands} onChange={onHistoricalBandsChange} valuations={historicalMultiples} />

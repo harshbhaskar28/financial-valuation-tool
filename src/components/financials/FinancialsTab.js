@@ -22,9 +22,9 @@ export default function FinancialsTab({ companyData, analyst, loading }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-4 workspace-card p-4 sm:p-6">
         <div className="min-w-0">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-blue-700">Three-Statement Explorer</p>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-forest">Three-Statement Explorer</p>
           <h2 className="text-xl font-semibold text-slate-900">Historical Financials - {companyData.name}</h2>
           <p className="mt-1 text-sm text-slate-600">
             {currency ? `Reported in ${currency}` : 'Reporting currency unavailable'}

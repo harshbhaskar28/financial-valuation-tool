@@ -34,7 +34,7 @@ const FCF = [
   ['fcfConversion', 'FCF / EBITDA', 'capexAndFcf', 'ratio']
 ];
 const FILTERS = [['all', 'All'], ...Object.entries(DRIVER_CATEGORIES)];
-const PANEL = 'min-w-0 rounded-xl border border-slate-200 bg-white';
+const PANEL = 'workspace-card';
 const PRIMARY = ['10-K', '10-Q', 'SEC Filing', 'Earnings Transcript', 'Management Commentary'];
 const SECONDARY = ['Equity Research', 'Analyst Consensus'];
 const IMPACT = {
@@ -50,7 +50,7 @@ function SummaryTable({ title, rows, data, currency, selected, onSelect, note })
       <h3 className="px-4 pt-4 text-sm font-bold text-slate-900">{title}</h3>
       {note && <p className="px-4 pt-1 text-xs text-slate-600">{note}</p>}
       <div className="mt-3 overflow-x-auto" tabIndex={0} role="region" aria-label={`${title} scroll area`}>
-        <table className="w-full whitespace-nowrap text-xs">
+        <table className="workspace-table w-full whitespace-nowrap text-xs">
           <caption className="sr-only">{title}</caption>
           <thead className="bg-slate-100 text-slate-700">
             <tr>
@@ -63,11 +63,11 @@ function SummaryTable({ title, rows, data, currency, selected, onSelect, note })
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map(([key, label, group, style]) => (
-              <tr key={key} className={selected === group ? 'bg-blue-100 text-blue-900'
+              <tr key={key} className={selected === group ? 'bg-forest-soft text-forest'
                 : style === 'total' ? 'bg-slate-50 font-semibold text-slate-900' : 'text-slate-700'}>
                 <th scope="row" className={style === 'ratio' ? 'pl-5 text-left font-normal italic' : 'pl-3 text-left'}>
                   <button type="button" aria-pressed={selected === group} aria-controls="banker-driver-cards"
-                    className="py-2 pr-2 text-left hover:underline focus-visible:outline-blue-600"
+                    className="py-2 pr-2 text-left hover:underline focus-visible:outline-forest-accent"
                     onClick={() => onSelect(selected === group ? 'all' : group)}>{label}</button>
                 </th>
                 {data.columns.map((column) => (
@@ -89,7 +89,7 @@ function SummaryTable({ title, rows, data, currency, selected, onSelect, note })
 
 function SourceBadge({ sourceType, sourceLabel, url }) {
   const kind = PRIMARY.includes(sourceType) ? 'Primary' : SECONDARY.includes(sourceType) ? 'Analyst' : '';
-  const style = kind === 'Primary' ? 'bg-blue-50 text-blue-800' : kind === 'Analyst' ? 'bg-violet-50 text-violet-800'
+  const style = kind === 'Primary' ? 'bg-forest-soft text-forest' : kind === 'Analyst' ? 'bg-amber-50 text-amber-800'
     : 'bg-slate-100 text-slate-700';
   const className = `mt-1 inline-block rounded px-2 py-0.5 text-xs font-semibold ${style}`;
   const label = [kind, sourceType !== 'financials' && sourceType !== 'other' && sourceType !== sourceLabel ? sourceType : '', sourceLabel]
@@ -155,7 +155,7 @@ export default function BankerSummaryTab({ companyData, loading }) {
 
   const sourceLabel = commentary.source === 'backend'
     ? commentary.fallback ? commentary.label || 'Rules-based commentary'
-      : commentary.provider ? `AI-generated · ${commentary.provider}` : 'Sourced Driver Commentary'
+      : commentary.provider ? 'AI-generated' : 'Sourced Driver Commentary'
     : source === 'demo' ? 'Illustrative Demo Data'
       : canFetch && !pending ? 'Reported Financials (Offline Fallback)' : 'Reported Financials';
   const tableProps = { data, currency, selected, onSelect: setSelected };
@@ -163,16 +163,16 @@ export default function BankerSummaryTab({ companyData, loading }) {
   return (
     <div className="space-y-6">
       <section className={`${PANEL} p-4 sm:p-6`}>
-        <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-blue-700">Banker Summary · P&L & Cash Flow</p>
+        <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-forest">Banker Summary · P&L & Cash Flow</p>
         <h2 className="text-xl font-semibold text-slate-900">P&L (to EBITDA) & FCF Summary — {companyData.name}</h2>
         <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-700">
           <span className="rounded bg-slate-100 px-2 py-1">{currency ? `${currency} in millions` : 'In millions · Reporting currency unavailable'}</span>
-          <span className="rounded bg-blue-50 px-2 py-1 text-blue-800">{sourceLabel}</span>
+          <span className="rounded bg-forest-soft px-2 py-1 text-forest">{sourceLabel}</span>
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <ExplorerControls label="Periodicity" options={options} value={view} onChange={setView} />
           <button type="button" disabled={!canFetch || pending || loading}
-            className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm font-medium text-blue-800 hover:bg-blue-50 disabled:text-slate-500"
+            className="inline-flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2 text-sm font-medium text-forest hover:bg-forest-soft disabled:text-slate-500"
             onClick={() => refresh((count) => count + 1)}>
             <RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh Commentary
           </button>
@@ -195,7 +195,7 @@ export default function BankerSummaryTab({ companyData, loading }) {
           <section className={`${PANEL} p-4 lg:col-span-5`} aria-labelledby="banker-driver-heading">
             <h3 id="banker-driver-heading" className="mb-3 text-sm font-bold text-slate-900">Key Driver Commentary</h3>
             <ExplorerControls label="Filter drivers" options={FILTERS} value={selected} onChange={setSelected} />
-            {pending && <p role="status" className="mt-3 text-sm text-blue-800">Loading filing commentary…</p>}
+            {pending && <p role="status" className="mt-3 text-sm text-forest">Loading filing commentary…</p>}
             <p className="my-3 rounded-lg bg-slate-900 p-3 text-sm font-semibold text-white">{commentary.headline}</p>
             <div id="banker-driver-cards" className="space-y-3">
               {Object.entries(commentary.categories).filter(([key]) => selected === 'all' || key === selected)

@@ -1,87 +1,38 @@
 import React from 'react';
-import { Loader, Search } from 'lucide-react';
+import { Database } from 'lucide-react';
 import { formatSignedCurrency } from '../../utils/formatters';
+import TickerSearch from './TickerSearch';
 
-export default function CompanySearchTab({ ticker, onTickerChange, onSearch, companyData, isDemoData, dataWarnings, loading, recentTickers, aiAssumptionsStatus }) {
+export default function CompanySearchTab({ searchProps, companyData, isDemoData, dataWarnings, loading, aiAssumptionsStatus, children }) {
   const hasWarnings = dataWarnings.length > 0;
   const loadedHeading = companyData?.statements.missingStatements.length ? 'Data Loaded with Partial Financial Statements'
     : hasWarnings ? 'Data Loaded with Notes' : isDemoData ? 'Demo Financials Loaded' : '✓ Data Loaded Successfully';
 
   return (
-    <div className="bg-white rounded-xl shadow-md p-4 sm:p-6 border border-gray-200">
-      <h2 className="text-xl font-semibold mb-4">Search Public Company</h2>
-      <form className="flex flex-col gap-4 mb-6 sm:flex-row" onSubmit={(event) => { event.preventDefault(); onSearch(ticker); }}>
-        <input
-          type="text"
-          aria-label="Ticker symbol"
-          placeholder="Ticker symbol (e.g., AAPL)"
-          value={ticker}
-          onChange={(e) => onTickerChange(e.target.value.toUpperCase())}
-          className="min-w-0 flex-1 px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 shadow-sm hover:shadow-md"
-        />
-        <button
-          type="submit"
-          disabled={!ticker.trim() || loading}
-          className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 disabled:from-gray-300 disabled:to-gray-400 disabled:cursor-not-allowed flex items-center gap-2 font-medium shadow-md hover:shadow-lg transition-all duration-200 transform hover:scale-105 disabled:transform-none disabled:shadow-none"
-        >
-          {loading ? (
-            <>
-              <Loader className="w-4 h-4 animate-spin" />
-              Loading...
-            </>
-          ) : (
-            <>
-              <Search className="w-4 h-4" />
-              Fetch Data
-            </>
-          )}
-        </button>
-      </form>
-
-      {recentTickers.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 mb-6">
-          <span className="text-sm font-medium text-gray-600">Recent Tickers:</span>
-          {recentTickers.map((symbol) => (
-            <button
-              key={symbol}
-              type="button"
-              disabled={loading}
-              onClick={() => onSearch(symbol)}
-              className="px-3 py-1 text-sm font-medium text-blue-700 bg-blue-50 rounded-md hover:bg-blue-100 disabled:opacity-50"
-            >
-              {symbol}
-            </button>
-          ))}
-        </div>
+    <div className="space-y-5">
+      {!companyData && (
+        <section className="workspace-card overflow-hidden">
+          <div className="bg-forest-strong bg-[radial-gradient(ellipse_at_top_right,_#24643d,_transparent_67%)] px-5 py-9 text-white sm:px-10 sm:py-12">
+            <p className="text-xs font-bold uppercase tracking-widest text-forest-soft">Fundamental research workspace</p>
+            <h2 className="mt-3 max-w-2xl text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">Know the business.<br />Test the valuation.</h2>
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-forest-soft sm:text-base">Start with a ticker to see what the model implies, what drives the business, and how your assumptions change the outcome.</p>
+          </div>
+          <TickerSearch {...searchProps} />
+        </section>
       )}
 
-      <div className="border-t pt-4">
-        <p className="text-sm text-gray-600 mb-2">
-          <strong>Data Sources:</strong>
-        </p>
-        <ul className="text-sm text-gray-600 list-disc list-inside space-y-1">
-          <li>Financial Modeling Prep API for financial statements and company profiles</li>
-          <li>Automatic fetch of: Income Statement, Balance Sheet, Cash Flow Statement</li>
-          <li>Market data including stock price and shares outstanding</li>
-          <li>AI can suggest DCF assumptions based on company fundamentals when available</li>
-        </ul>
-        <p className="text-sm text-gray-500 mt-3 italic">
-          Data is provided through the valuation backend. If live data is unavailable, the app loads clearly labeled demo data.
-        </p>
-      </div>
+      {children}
 
       {companyData && (
-        <div className={`mt-6 p-5 bg-gradient-to-r border rounded-xl shadow-sm ${
-          hasWarnings ? 'from-amber-50 to-amber-100 border-amber-300 text-amber-900'
-            : 'from-green-50 to-green-100 border-green-300 text-green-900'
-        }`}>
+        <section aria-label="Company snapshot" className="workspace-card p-4 sm:p-5">
+          <p className="eyebrow mb-1">Company snapshot</p>
           <h3 className="font-semibold">{loadedHeading}</h3>
           {hasWarnings && (
             <ul className="mt-2 text-sm list-disc pl-5">
               {dataWarnings.map((warning) => <li key={warning}>{warning}</li>)}
             </ul>
           )}
-          <div className="mt-2 grid grid-cols-2 gap-4 text-sm [&>div>span]:block sm:[&>div>span]:inline">
+          <div className="mt-4 grid grid-cols-2 gap-2 text-sm tabular-nums sm:grid-cols-3 [&>div]:rounded-lg [&>div]:bg-gray-50 [&>div]:p-3 [&>div>span]:block">
             <div>
               <span className="text-gray-600">Company:</span>
               <span className="sm:ml-2 font-semibold">{companyData.name} ({companyData.ticker})</span>
@@ -111,11 +62,18 @@ export default function CompanySearchTab({ ticker, onTickerChange, onSearch, com
             {loading && 'Preparing DCF assumptions…'}
             {!loading && aiAssumptionsStatus.source === 'ai' && 'AI-powered DCF assumptions generated.'}
             {!loading && aiAssumptionsStatus.source === 'fallback' && (
-              <>Using default heuristic DCF assumptions. {aiAssumptionsStatus.error}</>
+              'Using baseline assumptions derived from historical fundamentals.'
             )}
           </p>
-        </div>
+        </section>
       )}
+      <section className="workspace-card flex items-start gap-3 p-4 sm:p-5">
+        <Database size={18} className="mt-0.5 shrink-0 text-forest" aria-hidden="true" />
+        <div>
+          <h3 className="text-sm font-bold">Data Sources:</h3>
+          <p className="mt-1 text-sm leading-relaxed text-muted">Company profiles, quotes, and financial statements come from the valuation backend, including SEC filings when available. If live data is unavailable, illustrative data is clearly labeled.</p>
+        </div>
+      </section>
     </div>
   );
 }

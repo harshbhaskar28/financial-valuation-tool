@@ -64,8 +64,8 @@ function ValuationCards({ results, currentPrice }) {
         return (
           <article key={key} className={panelClass}>
             <h3 className="text-lg font-semibold">{label} Valuation</h3>
-            <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg bg-blue-50 p-3">
-              <div><p className="text-xs font-medium text-blue-900">Fair Value per Share</p><p className="text-2xl font-semibold text-blue-900">{currency(price)}</p></div>
+            <div className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg bg-forest-soft p-3">
+              <div><p className="text-xs font-medium text-forest">Fair Value per Share</p><p className="text-2xl font-semibold text-forest">{currency(price)}</p></div>
               <div><p className="text-xs font-medium text-slate-600">Upside / Downside</p><p className={upside > 0 ? 'font-semibold text-emerald-800' : upside < 0 ? 'font-semibold text-rose-800' : 'font-semibold'}>{percent(upside)}</p></div>
               <div><p className="text-xs font-medium text-slate-600">Market Price</p><p className="font-semibold">{currency(hasMarketPrice ? currentPrice : null)}</p></div>
             </div>
@@ -91,12 +91,12 @@ function ForecastTables({ results }) {
       <section className={panelClass}>
         <h3 className="mb-3 text-lg font-semibold">Projected P&amp;L and Free Cash Flow</h3>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="workspace-table w-full text-sm">
             <thead className="bg-slate-50">
               <tr>
                 <th scope="col" className="sticky left-0 bg-slate-50 p-2 text-left">Line Item ($M)</th>
                 {fullProjections.map(({ year }) => <th scope="col" key={year} className="p-2 text-right">{year}</th>)}
-                <th scope="col" className="whitespace-nowrap bg-blue-50 p-2 text-right">Terminal Year</th>
+                <th scope="col" className="whitespace-nowrap bg-forest-soft p-2 text-right">Terminal Year</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -104,7 +104,7 @@ function ForecastTables({ results }) {
                 <tr key={key} className={key === 'fcf' ? 'font-semibold' : ''}>
                   <th scope="row" className="sticky left-0 whitespace-nowrap bg-white p-2 text-left font-medium">{label}</th>
                   {fullProjections.map((row) => <td key={row.year} className="p-2 text-right tabular-nums">{currency(row[key], 1)}</td>)}
-                  <td className="bg-blue-50 p-2 text-right tabular-nums">{currency(terminalProjection?.[key], 1)}</td>
+                  <td className="bg-forest-soft p-2 text-right tabular-nums">{currency(terminalProjection?.[key], 1)}</td>
                 </tr>
               ))}
             </tbody>
@@ -114,7 +114,7 @@ function ForecastTables({ results }) {
       <section className={panelClass}>
         <h3 className="mb-3 text-lg font-semibold">Present Value of Forecast Cash Flows</h3>
         <div className="overflow-x-auto">
-          <table className="w-full text-right text-sm">
+          <table className="workspace-table w-full text-right text-sm">
             <thead className="bg-slate-50">
               <tr>
                 <th scope="col" className="p-2 text-left">Fiscal Year</th>
@@ -133,7 +133,7 @@ function ForecastTables({ results }) {
                 </tr>
               ))}
             </tbody>
-            <tfoot className="bg-blue-50 font-semibold">
+            <tfoot className="bg-forest-soft font-semibold">
               <tr><th scope="row" colSpan="4" className="p-2 text-left">Total Forecast Present Value</th><td className="p-2">{currency(pvForecast, 1)}</td></tr>
             </tfoot>
           </table>
@@ -172,11 +172,11 @@ export default function DcfTab({ active = true, companyData, dcfAssumptions, onA
       ) : aiAssumptionsStatus?.source === 'ai' ? (
         <AlertBanner>
           <strong>AI-Generated DCF Assumptions</strong>
-          <p>{aiAssumptionsStatus.provider === 'anthropic' ? 'Claude' : 'AI'} suggested these assumptions using historical financials. You can adjust them to run custom scenarios.</p>
+          <p>These starting assumptions use historical financials. Adjust any driver to run your own scenarios.</p>
         </AlertBanner>
       ) : aiAssumptionsStatus?.source === 'fallback' && (
         <AlertBanner type="warning">
-          <strong>Using default heuristic DCF assumptions.</strong> {aiAssumptionsStatus.error}
+          Using baseline assumptions derived from historical fundamentals. Customize any driver in the DCF Model.
         </AlertBanner>
       )}
 
@@ -195,7 +195,7 @@ export default function DcfTab({ active = true, companyData, dcfAssumptions, onA
                     type="button"
                     aria-pressed={key === selected}
                     disabled={loading}
-                    className={`rounded-md px-3 py-1.5 text-sm font-medium ${key === selected ? 'bg-blue-700 text-white' : 'text-slate-700 hover:bg-white'}`}
+                    className={`rounded-md px-3 py-1.5 text-sm font-medium ${key === selected ? 'bg-forest text-white' : 'text-slate-700 hover:bg-white'}`}
                     onClick={() => selectScenario(key)}
                   >{label} · {Number.isFinite(probability) ? probability : 0}%</button>
                   <label className="flex items-center gap-1 text-xs text-slate-700">
@@ -218,7 +218,7 @@ export default function DcfTab({ active = true, companyData, dcfAssumptions, onA
             })}
           </div>
         </div>
-        <div className="mt-4 rounded-lg bg-slate-50 p-3">
+        <div className="mt-4 rounded-lg bg-slate-50 p-3 tabular-nums">
           <h3 className="text-sm font-semibold">Probability-Weighted Expected Fair Value</h3>
           <p role="status" className="mt-1 text-sm text-slate-600">
             Exit Multiple <strong className="mr-4 text-slate-900">{currency(summary.weightedFairValueExitMultiple)}</strong>
@@ -240,7 +240,7 @@ export default function DcfTab({ active = true, companyData, dcfAssumptions, onA
             </select>
           </label>
           <label className="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={assumptions.midYearConvention} disabled={loading} onChange={(event) => update({ midYearConvention: event.target.checked })} />
+            <input type="checkbox" className="h-4 w-4 accent-forest" checked={assumptions.midYearConvention} disabled={loading} onChange={(event) => update({ midYearConvention: event.target.checked })} />
             Mid-Year Convention
           </label>
         </div>

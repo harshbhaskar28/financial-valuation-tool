@@ -5,27 +5,28 @@
   gap: 1rem;
   margin-bottom: 1rem;
   padding: 0.75rem 1rem;
-  border: 1px solid;
+  border: 1px solid var(--workspace-line);
+  border-inline-start: 3px solid;
   border-radius: 0.5rem;
   font-size: 0.875rem;
 }
 
 .alert-banner--error {
   background: #fef2f2;
-  border-color: #fecaca;
+  border-inline-start-color: #b91c1c;
   color: #7f1d1d;
 }
 
 .alert-banner--warning {
   background: #fffbeb;
-  border-color: #fde68a;
+  border-inline-start-color: #b45309;
   color: #78350f;
 }
 
 .alert-banner--info {
-  background: #eff6ff;
-  border-color: #bfdbfe;
-  color: #1e3a8a;
+  background: #e9f3ec;
+  border-inline-start-color: #166534;
+  color: #14532d;
 }
 
 .alert-banner button {

@@ -203,9 +203,10 @@ test('shows inline AI errors without adding artificial commentary', async () => 
   askAIAnalyst.mockResolvedValueOnce({ answer: null, citedMetrics: [], error: 'AI Q&A unavailable: AI_NOT_CONFIGURED' });
   render(<Explorer company={buildDemoCompanyData('DEMO')} />);
   choose('Generate Investment Memo');
-  expect(await screen.findByRole('alert')).toHaveTextContent('AI memo unavailable: AI_NOT_CONFIGURED');
+  expect(await screen.findByRole('alert')).toHaveTextContent('The investment memo is unavailable right now. Please try again later.');
   choose('How has free cash flow changed year over year?');
-  expect(await screen.findByText('AI Q&A unavailable: AI_NOT_CONFIGURED')).toBeInTheDocument();
+  expect(await screen.findByText('An answer is unavailable right now. Please try again later.')).toBeInTheDocument();
+  expect(screen.queryByText(/AI_NOT_CONFIGURED/)).not.toBeInTheDocument();
   expect(screen.queryByRole('article')).not.toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'Cited metrics' })).not.toBeInTheDocument();
 });

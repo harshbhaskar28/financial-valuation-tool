@@ -33,14 +33,17 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test('renders the heading and navigation with data views disabled until a company is loaded', () => {
+test('renders the search hero without model navigation before a company is loaded', () => {
   render(<App />);
   expect(screen.getByRole('heading', { name: 'Financial Analysis & Valuation Tool' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Company Search' })).toBeEnabled();
+  expect(screen.getByRole('heading', { name: 'Search Public Company' })).toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Valuation views' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Open Full Model' })).not.toBeInTheDocument();
   for (const name of ['Financials', 'DCF Model', 'Comps Analysis', 'Football Field']) {
-    expect(screen.getByRole('button', { name })).toBeDisabled();
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   }
   expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeDisabled();
+  expect(screen.queryByRole('heading', { name: 'Executive Verdict' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Export CSV' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Export Excel' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Export PDF' })).not.toBeInTheDocument();
@@ -61,6 +64,14 @@ test('submits a ticker, falls back inline without an alert, and keeps the demo b
   const fetchButton = await screen.findByRole('button', { name: 'Fetch Data' });
   expect(fetchButton).toBeEnabled();
   expect(global.fetch.mock.calls.map(([url]) => url)).toContain(`${API_BASE_URL}/api/income-statement/AAPL`);
+  expect(screen.getByRole('heading', { name: 'Executive Verdict' })).toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Valuation views' })).not.toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Company context' })).getByRole('textbox', { name: 'Ticker symbol' })).toHaveValue('AAPL');
+  expect(within(screen.getByRole('region', { name: 'Go deeper into the model' })).getByRole('button', { name: 'P&L & FCF Summary' })).toBeEnabled();
+  expect(screen.getByText('Company data is illustrative')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Export Excel' })).not.toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Open Full Model' }));
+  expect(screen.getByRole('navigation', { name: 'Valuation views' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Export Excel' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Export PDF' })).toBeEnabled();
@@ -69,7 +80,7 @@ test('submits a ticker, falls back inline without an alert, and keeps the demo b
   expect(screen.queryByText(/could not load live financials/i)).not.toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
   expect(screen.getByRole('heading', { name: 'DCF Assumptions' })).toBeInTheDocument();
-  expect(screen.getByText(/Claude suggested these assumptions/i)).toBeInTheDocument();
+  expect(screen.getByText(/these starting assumptions use historical financials/i)).toBeInTheDocument();
   expect(screen.getByText('Demo Data:')).toBeInTheDocument();
   expect(alertSpy).not.toHaveBeenCalled();
 });
@@ -77,7 +88,6 @@ test('submits a ticker, falls back inline without an alert, and keeps the demo b
 test('downloads Excel and PDF with the current model and reports download errors inline', async () => {
   render(<App />);
   userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
-  await screen.findByRole('button', { name: 'Export Excel' });
   await waitFor(() => expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeEnabled());
   userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
   fireEvent.change(screen.getByRole('combobox', { name: 'Forecast Horizon' }), { target: { value: '10' } });
@@ -148,7 +158,13 @@ test('adds a fallback comparable and reports duplicate tickers inline', async ()
   await waitFor(() => expect(exportValuationExcel).toHaveBeenCalledWith(expected));
   await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expected));
 
-  userEvent.type(input, 'meta');
+  userEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
+  userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
+  expect(screen.queryByText(/using demo data for comparable meta/i)).not.toBeInTheDocument();
+  expect(screen.getByText(/includes illustrative demo peer data/i)).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  await screen.findByRole('button', { name: 'Load All Suggested' });
+  userEvent.type(screen.getByPlaceholderText(/enter comp ticker/i), 'meta');
   userEvent.click(screen.getByRole('button', { name: 'Add Comparable' }));
   expect(screen.getByText(/already in your comparables list/i)).toBeInTheDocument();
   expect(screen.getAllByText('META Corp')).toHaveLength(1);
@@ -266,28 +282,50 @@ test('keeps a positive DCF midpoint when a WACC sensitivity endpoint is negative
 
 test('loads live data and reports unavailable AI without substituting fake analysis', async () => {
   global.fetch.mockResolvedValueOnce({ ok: false, status: 404 })
-    .mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
+    .mockResolvedValueOnce({ ok: true, json: async () => [{
+      date: '2024-12-31', revenue: 100e6, grossProfit: 60e6, operatingExpenses: 25e6,
+      ebitda: 40e6, ebit: 35e6, depreciationAndAmortization: 5e6
+    }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ totalCurrentAssets: 5000000, totalDebt: 32000000, cashAndCashEquivalents: 12000000 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ freeCashFlow: 0 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ companyName: 'Live Co', mktCap: 200000000, price: 20 }] })
-    .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ code: 'AI_NOT_CONFIGURED', error: 'AI is not configured' }) })
+    .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ code: 'AI_BILLING_ERROR', error: 'Your credit balance is too low to access the Anthropic API' }) })
     .mockResolvedValueOnce({ ok: false, status: 502, json: async () => ({ code: 'AI_AUTH_ERROR', error: 'AI provider authentication failed' }) });
   render(<App />);
 
   userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'live{enter}');
-  expect(await screen.findByText(/using default heuristic DCF assumptions.*AI_NOT_CONFIGURED/i)).toBeInTheDocument();
+  expect(await screen.findByText('Using baseline assumptions derived from historical fundamentals.')).toBeInTheDocument();
+  expect(screen.queryByText(/AI_BILLING_ERROR|credit balance|Anthropic/i)).not.toBeInTheDocument();
+  const estimate = within(screen.getByRole('region', { name: 'Preliminary Model-Implied Value' }));
+  expect(estimate.getByText('Baseline assumptions')).toBeInTheDocument();
+  expect(estimate.getByText(/WACC .* Terminal growth .* Exit multiple/)).toBeInTheDocument();
+  expect(estimate.getByText('2 of 3 valuation approaches active')).toBeInTheDocument();
+  expect(estimate.getByRole('button', { name: 'Add Comps' })).toBeEnabled();
   expect(screen.queryByText('Demo Data:')).not.toBeInTheDocument();
   expect(screen.queryByText(/AI-powered DCF assumptions generated|Claude/i)).not.toBeInTheDocument();
 
-  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
-  expect(screen.getByText('Using default heuristic DCF assumptions.')).toBeInTheDocument();
-  expect(screen.getByText(/AI_NOT_CONFIGURED: AI is not configured/i)).toBeInTheDocument();
+  userEvent.click(estimate.getByRole('button', { name: 'Tune in DCF' }));
+  expect(screen.getByText('Using baseline assumptions derived from historical fundamentals. Customize any driver in the DCF Model.')).toBeInTheDocument();
+  expect(screen.queryByText(/AI_BILLING_ERROR|credit balance|Anthropic/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/AI-Generated DCF Assumptions|Claude/i)).not.toBeInTheDocument();
+
+  const wacc = () => screen.getByRole('spinbutton', { name: 'WACC (%)' });
+  const baselineWacc = wacc().value;
+  fireEvent.change(wacc(), { target: { value: String(Number(baselineWacc) + 1) } });
+  userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
+  expect(screen.getByText('Customized assumptions')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Preliminary Model-Implied Value' })).not.toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Tune in DCF' }));
+  fireEvent.change(wacc(), { target: { value: baselineWacc } });
+  userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
+  expect(screen.getByRole('heading', { name: 'Preliminary Model-Implied Value' })).toBeInTheDocument();
+  expect(screen.getByText('Baseline assumptions')).toBeInTheDocument();
 
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   expect(screen.getByRole('heading', { name: 'Historical Financials - Live Co' })).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('AI memo unavailable: AI_AUTH_ERROR: AI provider authentication failed');
+  expect(await screen.findByRole('alert')).toHaveTextContent('The investment memo is unavailable right now. Please try again later.');
+  expect(screen.queryByText(/AI_AUTH_ERROR|provider authentication failed/i)).not.toBeInTheDocument();
   expect(screen.queryByRole('article', { name: 'LIVE investment memo' })).not.toBeInTheDocument();
   expect(screen.queryByText(/free cash flow generation is strong/i)).not.toBeInTheDocument();
 
@@ -355,7 +393,8 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   global.fetch.mockImplementation((url, request) => {
     if (url.endsWith('/company/FIRST')) return respond({
       profile: { name: 'First Co' }, quote: { price: 25, currency: 'USD', sharesOutstanding: 10e6, marketCap: 250e6 },
-      financials: { source: 'sec', currency: 'USD', annual: [period], quarterly: [], ltm: null }
+      financials: { source: 'sec', currency: 'USD', annual: [period], quarterly: [], ltm: null },
+      analystConsensus: { mean: 30, currency: 'USD' }
     });
     if (url.endsWith('/company/NEXT')) return respond({
       profile: { name: 'Next Co' }, quote: { price: 12, currency: 'USD' },
@@ -365,7 +404,7 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
     if (url.endsWith('/ai-analysis')) {
       const { task } = JSON.parse(request.body);
       if (task === 'memo') return respond({ provider: 'anthropic', result: {
-        summary: 'First Co memo.', bullThesis: [], bearThesis: [], moat: 'Moat', risks: [], valuationTakeaway: 'Takeaway'
+        summary: 'First Co memo.', bullThesis: [], bearThesis: [], moat: 'Moat', risks: ['Customer concentration.'], valuationTakeaway: 'Takeaway'
       } });
       if (task === 'qa') return respond({ provider: 'anthropic', result: { answer: 'First Co answer.', citedMetrics: ['FY 2024 Revenue'] } });
       return respond({ content: [{ text: JSON.stringify(validAssumptions) }] });
@@ -376,16 +415,22 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'first{enter}');
   await screen.findByText('AI-powered DCF assumptions generated.');
   expect(global.fetch).toHaveBeenCalledWith(`${API_BASE_URL}/api/company/FIRST`, undefined);
-  userEvent.click(screen.getByRole('button', { name: 'Financials' }));
+  expect(screen.getByRole('heading', { name: 'Executive Verdict' })).toBeInTheDocument();
+  const value = within(screen.getByRole('region', { name: 'Model-Implied Value' }));
+  expect(value.getByText('$25.00')).toBeInTheDocument();
+  expect(value.getByText('$30.00')).toBeInTheDocument();
+  expect(value.getByText('20.0% upside')).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Key Business Drivers' })).getByText('Revenue: $120.0M.')).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
   expect(await screen.findByText('First Co memo.')).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Key Thesis Risks' })).getByText('Customer concentration.')).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'How has free cash flow changed year over year?' }));
+  expect(await screen.findByText('FY 2024 Revenue')).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
   await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expect.objectContaining({
     aiInsight: 'First Co memo.'
   })));
-  userEvent.click(screen.getByRole('button', { name: 'How has free cash flow changed year over year?' }));
-  expect(await screen.findByText('FY 2024 Revenue')).toBeInTheDocument();
-
   userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
   expect(screen.getByRole('spinbutton', { name: 'Total Debt' })).toHaveValue(45);
   expect(screen.getByRole('spinbutton', { name: 'Cash & Equivalents' })).toHaveValue(8);
@@ -400,6 +445,9 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   userEvent.type(input, 'next{enter}');
   await screen.findByText('Next Co (NEXT)');
   expect(screen.queryByText('Demo Data:')).not.toBeInTheDocument();
+  expect(screen.getByText('There aren’t enough reported metrics to identify business drivers.')).toBeInTheDocument();
+  expect(screen.getByText('No analyst consensus target was provided for this company.')).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Exports' }));
   expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
   userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
   userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
@@ -434,6 +482,8 @@ test('keeps non-DCF Football Field methods when CapEx is missing', async () => {
   render(<App />);
   userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'nocapex{enter}');
   await screen.findByText('Missing CapEx Co (NOCAPEX)');
+  expect(screen.getByRole('heading', { name: 'Preliminary Model-Implied Value' })).toBeInTheDocument();
+  expect(screen.getByText('1 of 3 valuation approaches active')).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
   expect(screen.getByRole('rowheader', { name: '52-Week Range' })).toBeInTheDocument();
   expect(screen.queryByRole('rowheader', { name: /^DCF/ })).not.toBeInTheDocument();
@@ -455,9 +505,10 @@ test('does not present DCF or target trading multiples in mismatched currencies'
   render(<App />);
   userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'dual{enter}');
   await screen.findByText('Dual Currency Co (DUAL)');
-  expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+  expect(screen.getByText('The model cannot compare prices when the reporting and quote currencies differ.')).toBeInTheDocument();
   expect(global.fetch).toHaveBeenCalledTimes(1);
   userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
   expect(screen.getByText(/reporting currency \(EUR\) differs from the quote currency \(USD\)/)).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'DCF Assumptions' })).not.toBeInTheDocument();
 

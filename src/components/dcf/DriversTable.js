@@ -15,7 +15,7 @@ export default function DriversTable({ assumptions, edits, years, onChange, disa
       <h3 className="text-lg font-semibold">Operating Drivers</h3>
       <p className="mb-4 text-sm text-slate-600">Terminal-year margins and reinvestment rates carry forward from the final forecast year.</p>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="workspace-table w-full text-sm">
           <thead className="bg-slate-50 text-slate-600">
             <tr>
               <th scope="col" className="sticky left-0 bg-slate-50 p-2 text-left">Driver</th>
