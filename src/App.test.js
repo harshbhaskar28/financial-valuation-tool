@@ -309,6 +309,18 @@ test('loads live data and reports unavailable AI without substituting fake analy
   expect(screen.queryByText(/AI_BILLING_ERROR|credit balance|Anthropic/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/AI-Generated DCF Assumptions|Claude/i)).not.toBeInTheDocument();
 
+  const wacc = () => screen.getByRole('spinbutton', { name: 'WACC (%)' });
+  const baselineWacc = wacc().value;
+  fireEvent.change(wacc(), { target: { value: String(Number(baselineWacc) + 1) } });
+  userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
+  expect(screen.getByText('Customized assumptions')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Preliminary Model-Implied Value' })).not.toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Tune in DCF' }));
+  fireEvent.change(wacc(), { target: { value: baselineWacc } });
+  userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
+  expect(screen.getByRole('heading', { name: 'Preliminary Model-Implied Value' })).toBeInTheDocument();
+  expect(screen.getByText('Baseline assumptions')).toBeInTheDocument();
+
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   expect(screen.getByRole('heading', { name: 'Historical Financials - Live Co' })).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Generate Investment Memo' }));
@@ -470,6 +482,8 @@ test('keeps non-DCF Football Field methods when CapEx is missing', async () => {
   render(<App />);
   userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'nocapex{enter}');
   await screen.findByText('Missing CapEx Co (NOCAPEX)');
+  expect(screen.getByRole('heading', { name: 'Preliminary Model-Implied Value' })).toBeInTheDocument();
+  expect(screen.getByText('1 of 3 valuation approaches active')).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
   expect(screen.getByRole('rowheader', { name: '52-Week Range' })).toBeInTheDocument();
   expect(screen.queryByRole('rowheader', { name: /^DCF/ })).not.toBeInTheDocument();

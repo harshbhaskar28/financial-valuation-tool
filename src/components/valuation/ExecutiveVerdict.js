@@ -29,7 +29,8 @@ export default function ExecutiveVerdict({
   const activeGroups = priceTarget.groups.filter(({ methodCount }) => methodCount > 0);
   const dcfActive = activeGroups.some(({ id }) => id === 'dcf');
   const compsActive = activeGroups.some(({ id }) => id === 'comps');
-  const baseline = dcfActive && assumptionsSource !== 'ai' && !editedAssumptions;
+  const usesModelAssumptions = dcfActive || activeGroups.some(({ id }) => id === 'secondary');
+  const baseline = usesModelAssumptions && assumptionsSource !== 'ai' && !editedAssumptions;
   const hasDemoPeers = comps.some(({ isDemo }) => isDemo === true);
   const preliminary = priceTarget.target !== null && (baseline || isDemoData || hasDemoPeers);
   const dcfBasis = editedAssumptions ? 'Customized assumptions' : baseline ? 'Baseline assumptions' : 'AI-assisted assumptions';

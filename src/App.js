@@ -128,7 +128,8 @@ export default function App() {
   const dcfAvailable = canModelDcf(companyData);
   const isOverview = activeTab === 'search';
   const searchProps = { ticker, onTickerChange: setTicker, onSearch: searchCompany, loading: loading || loadingComparable, recentTickers };
-  const editedAssumptions = Boolean(aiAssumptionsStatus.initialAssumptions && aiAssumptionsStatus.initialAssumptions !== dcfAssumptions);
+  const editedAssumptions = Boolean(aiAssumptionsStatus.initialAssumptions &&
+    JSON.stringify(aiAssumptionsStatus.initialAssumptions) !== JSON.stringify(dcfAssumptions));
 
   const getExportParams = () => ({
     companyData, dcfAssumptions, dcfResults: dcfAvailable ? calculateDCF(companyData, dcfAssumptions) : null,
