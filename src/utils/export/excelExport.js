@@ -7,9 +7,13 @@ const CURRENCY = '$#,##0.00;($#,##0.00)';
 const PERCENT = '0.0%;(0.0%)';
 const MULTIPLE = '0.00"x"';
 const BRIDGE_START = 39;
+const EXCEL_NA = 0x2a;
 
 const numeric = (value, z = NUMBER) => Number.isFinite(value) ? { t: 'n', v: value, z } : undefined;
 const formula = (f, value, z = NUMBER) => Number.isFinite(value) ? { t: 'n', f, v: value, z } : { t: 's', f, v: '', z };
+const exitMultipleFormula = (f, value, z, exitMultiple) => Number.isFinite(exitMultiple)
+  ? formula(f, value, z)
+  : { t: 'e', f, v: EXCEL_NA, z };
 const column = (index) => XLSX.utils.encode_col(index);
 
 function appendSheet(workbook, name, rows, widths) {
@@ -18,7 +22,7 @@ function appendSheet(workbook, name, rows, widths) {
   XLSX.utils.book_append_sheet(workbook, sheet, name);
 }
 
-function buildSummary(company, results, isDemoData) {
+function buildSummary(company, assumptions, results, isDemoData) {
   return [
     ['VALUATION SUMMARY'],
     ['Company', company.name],
@@ -35,7 +39,9 @@ function buildSummary(company, results, isDemoData) {
         const format = index === VALUATION_ROWS.length - 1 ? CURRENCY : NUMBER;
         return [
           label,
-          formula(`'DCF Model'!B${row}`, results[exitKey], format),
+          index === 0
+            ? formula(`'DCF Model'!B${row}`, results[exitKey], format)
+            : exitMultipleFormula(`'DCF Model'!B${row}`, results[exitKey], format, assumptions.exitMultiple),
           formula(`'DCF Model'!C${row}`, results[growthKey], format)
         ];
       }),
@@ -44,7 +50,11 @@ function buildSummary(company, results, isDemoData) {
         ...['B', 'C'].map((col, index) => {
           const implied = `'DCF Model'!${col}${BRIDGE_START + 4}`;
           const key = VALUATION_ROWS[4][index + 1];
-          return formula(`IF(AND(ISNUMBER(${implied}),$B$4>0),${implied}/$B$4-1,"")`, getUpside(results[key], company.currentPrice), PERCENT);
+          const upside = `IF(AND(ISNUMBER(${implied}),$B$4>0),${implied}/$B$4-1,"")`;
+          const value = getUpside(results[key], company.currentPrice);
+          return index === 0
+            ? exitMultipleFormula(`IF(ISNA(${implied}),NA(),${upside})`, value, PERCENT, assumptions.exitMultiple)
+            : formula(upside, value, PERCENT);
         })
       ]
     ] : [['DCF valuation unavailable']])
@@ -144,7 +154,9 @@ function buildDcf(financials, assumptions, results) {
       const format = index === VALUATION_ROWS.length - 1 ? CURRENCY : NUMBER;
       return [
         label,
-        formula(`IFERROR(${exitFormulas[index]},"")`, results[exitKey], format),
+        index === 0
+          ? formula(exitFormulas[index], results[exitKey], format)
+          : exitMultipleFormula(`IF(ISNUMBER($B$5),IFERROR(${exitFormulas[index]},""),NA())`, results[exitKey], format, assumptions.exitMultiple),
         formula(`IFERROR(${growthFormulas[index]},"")`, results[growthKey], format)
       ];
     })
@@ -201,7 +213,7 @@ function buildComps(company, comps) {
 export function buildValuationWorkbook({ companyData, dcfAssumptions, dcfResults, sensitivityData, comps = [], isDemoData = false }) {
   const workbook = XLSX.utils.book_new();
   const financials = companyData.financials ?? [];
-  appendSheet(workbook, 'Summary', buildSummary(companyData, dcfResults, isDemoData), [34, 26, 23]);
+  appendSheet(workbook, 'Summary', buildSummary(companyData, dcfAssumptions, dcfResults, isDemoData), [34, 26, 23]);
   appendSheet(workbook, 'Historical Financials', buildHistory(financials), [26, 15, 15, 15, 15, 15, 15, 15, 15, 15, 16, 17, 22, 34]);
   appendSheet(workbook, 'DCF Model', buildDcf(financials, dcfAssumptions, dcfResults), [34, 19, 21, 15, 15, 15, 18]);
   appendSheet(workbook, 'Sensitivity', buildSensitivity(dcfAssumptions, dcfResults, sensitivityData), [32, 14, 14, 14, 14, 14]);

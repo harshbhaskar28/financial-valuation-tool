@@ -60,6 +60,23 @@ test('reconciles reported gross profit when it differs from revenue less COGS', 
   expect(Sheets['DCF Model'].B25.v).toBe(results.fullProjections[0].grossProfit);
 });
 
+test('marks terminal-value-dependent exit outputs as #N/A when the exit multiple is blank', () => {
+  const assumptions = { ...dcfAssumptions, exitMultiple: NaN };
+  const source = buildValuationWorkbook({
+    ...params, dcfAssumptions: assumptions, dcfResults: calculateDCF(companyData, assumptions)
+  });
+  const { Sheets } = XLSX.read(XLSX.write(source, { type: 'array', bookType: 'xlsx' }));
+  const model = Sheets['DCF Model'];
+  expect(model.B5).toBeUndefined();
+  expect(model.B39).toMatchObject({ t: 'n', v: dcfResults.pvForecast });
+  for (const row of [40, 41, 42, 43]) {
+    expect(model[`B${row}`]).toMatchObject({ t: 'e', w: '#N/A', f: expect.stringContaining('IF(ISNUMBER($B$5),') });
+  }
+  expect(Sheets.Summary.B13).toMatchObject({ t: 'e', w: '#N/A' });
+  expect(Sheets.Summary.B14).toMatchObject({ t: 'e', w: '#N/A' });
+  expect(model.C43).toMatchObject({ t: 'n', v: dcfResults.npvPerSharePerpetuity });
+});
+
 test('calculates peer-only median and mean, excluding undefined multiples', () => {
   const peers = [1000, 500, 100].map((revenue, index) => ({
     ...buildDemoCompData(`PEER${index}`), enterpriseValue: 1000, revenue, ebitda: 0
