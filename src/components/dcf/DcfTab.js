@@ -1,18 +1,22 @@
 import React from 'react';
+import AlertBanner from '../common/AlertBanner';
 import { formatCurrency, formatPercent } from '../../utils/formatters';
 
-export default function DcfTab({ companyData, dcfResults, sensitivityData, dcfAssumptions, onAssumptionsChange, hasAIAssumptions, loading }) {
+export default function DcfTab({ companyData, dcfResults, sensitivityData, dcfAssumptions, onAssumptionsChange, aiAssumptionsStatus, loading }) {
   return (
     <div className="space-y-6">
-      {/* AI-Generated Assumptions Banner */}
-      <div className="bg-gradient-to-r from-purple-50 to-blue-50 border-2 border-purple-200 rounded-lg p-4">
-        <h3 className="font-semibold text-purple-900 flex items-center gap-2 mb-2">
-          <span>🤖</span> {hasAIAssumptions ? 'AI-Generated DCF Assumptions' : 'DCF Modeling Assumptions'}
-        </h3>
-        <p className="text-sm text-purple-800">
-          {loading ? 'Preparing assumptions.' : hasAIAssumptions ? 'Claude suggested these assumptions using historical financials.' : 'The model is using default assumptions.'} You can adjust any parameter to run custom scenarios.
-        </p>
-      </div>
+      {loading ? (
+        <AlertBanner>Preparing DCF assumptions…</AlertBanner>
+      ) : aiAssumptionsStatus.source === 'ai' ? (
+        <AlertBanner>
+          <strong>AI-Generated DCF Assumptions</strong>
+          <p>{aiAssumptionsStatus.provider === 'anthropic' ? 'Claude' : 'AI'} suggested these assumptions using historical financials. You can adjust them to run custom scenarios.</p>
+        </AlertBanner>
+      ) : aiAssumptionsStatus.source === 'fallback' && (
+        <AlertBanner type="warning">
+          <strong>Using default heuristic DCF assumptions.</strong> {aiAssumptionsStatus.error}
+        </AlertBanner>
+      )}
 
       {/* Assumptions Panel */}
       <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">

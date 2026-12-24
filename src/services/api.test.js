@@ -56,6 +56,7 @@ test('fetches all four live datasets and returns normalized financials oldest fi
   expect(result).toEqual({
     isDemo: false,
     error: null,
+    warnings: [],
     data: expect.objectContaining({
       ticker: 'TEST',
       name: 'Test Company',
@@ -69,12 +70,45 @@ test('fetches all four live datasets and returns normalized financials oldest fi
 });
 
 test('falls back to demo company data when a required dataset is empty', async () => {
-  [income, [], cashFlow, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
+  [[], balance, cashFlow, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
 
   await expect(fetchCompanyFinancials('test')).resolves.toEqual({
     data: buildDemoCompanyData('TEST'),
     isDemo: true,
-    error: 'No balance-sheet data found for TEST'
+    error: 'No income-statement data found for TEST',
+    warnings: []
+  });
+});
+
+test('keeps live income and cash flow when the balance sheet is empty', async () => {
+  [income, [], cashFlow, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
+
+  await expect(fetchCompanyFinancials('test')).resolves.toMatchObject({
+    data: {
+      financials: [
+        { year: 2023, revenue: 100, nwc: 0, capex: 2, fcf: 12 },
+        { year: 2024, revenue: 120, nwc: 0, capex: 4, fcf: 16 }
+      ]
+    },
+    isDemo: false,
+    error: null,
+    warnings: ['Balance sheet data was unavailable; working capital defaults to $0.']
+  });
+});
+
+test.each([[[]], [null]])('keeps live income and balance sheet when cash flow is empty or missing (%j)', async (payload) => {
+  [income, balance, payload, profile].forEach((dataset) => global.fetch.mockResolvedValueOnce(mockResponse(dataset)));
+
+  await expect(fetchCompanyFinancials('test')).resolves.toMatchObject({
+    data: {
+      financials: [
+        { year: 2023, revenue: 100, nwc: 4, capex: 0, fcf: 0 },
+        { year: 2024, revenue: 120, nwc: 10, capex: 0, fcf: 0 }
+      ]
+    },
+    isDemo: false,
+    error: null,
+    warnings: ['Cash flow statement data was unavailable; CapEx and FCF default to $0.']
   });
 });
 
@@ -84,7 +118,8 @@ test('falls back to demo company data after a network error', async () => {
   await expect(fetchCompanyFinancials('test')).resolves.toEqual({
     data: buildDemoCompanyData('TEST'),
     isDemo: true,
-    error: 'Network unavailable'
+    error: 'Network unavailable',
+    warnings: []
   });
 });
 
@@ -124,14 +159,21 @@ test('falls back to demo comparable data for a non-successful HTTP response', as
   });
 });
 
-test('posts both AI analysis requests and returns assumptions and plain text insights', async () => {
+test.each(['anthropic', undefined])('posts AI requests and returns generated assumptions and insights (provider: %s)', async (provider) => {
   const company = buildDemoCompanyData('TEST');
   const assumptions = { wacc: 10, terminalGrowth: 2.5, exitMultiple: 12, revenueGrowth: [8, 7, 6, 5, 4] };
-  global.fetch.mockResolvedValueOnce(mockResponse({ content: [{ text: JSON.stringify(assumptions) }] }))
+  const reasoning = 'Historical growth informed these assumptions';
+  global.fetch.mockResolvedValueOnce(mockResponse({ provider, content: [{ text: JSON.stringify({ ...assumptions, reasoning }) }] }))
     .mockResolvedValueOnce(mockResponse({ content: [{ text: 'Detailed analysis' }] }));
 
-  await expect(fetchAIAssumptions(company)).resolves.toEqual(assumptions);
-  await expect(fetchDetailedAIInsights(company)).resolves.toBe('Detailed analysis');
+  await expect(fetchAIAssumptions(company)).resolves.toEqual({
+    assumptions: { ...assumptions, sharesOutstanding: company.sharesOutstanding },
+    reasoning,
+    source: 'ai',
+    provider: 'anthropic',
+    error: null
+  });
+  await expect(fetchDetailedAIInsights(company)).resolves.toEqual({ text: 'Detailed analysis', error: null });
   for (const [url, request] of global.fetch.mock.calls) {
     expect(url).toBe(`${API_BASE_URL}/api/ai-analysis`);
     expect(request.method).toBe('POST');
@@ -139,11 +181,42 @@ test('posts both AI analysis requests and returns assumptions and plain text ins
   }
 });
 
-test('rejects missing or incomplete AI responses', async () => {
+test('uses heuristic assumptions and no fabricated insights for missing or incomplete AI responses', async () => {
   const company = buildDemoCompanyData('TEST');
   global.fetch.mockResolvedValueOnce(mockResponse({ content: [{ text: '{"wacc": 10}' }] }))
     .mockResolvedValueOnce(mockResponse({ content: [] }));
 
-  await expect(fetchAIAssumptions(company)).rejects.toThrow('Incomplete DCF assumptions returned');
-  await expect(fetchDetailedAIInsights(company)).rejects.toThrow('No AI analysis returned');
+  await expect(fetchAIAssumptions(company)).resolves.toMatchObject({
+    source: 'fallback',
+    provider: null,
+    reasoning: '',
+    assumptions: { wacc: 10, terminalGrowth: 2.5, exitMultiple: 12 },
+    error: 'AI assumptions unavailable: Incomplete DCF assumptions returned'
+  });
+  await expect(fetchDetailedAIInsights(company)).resolves.toEqual({
+    text: null,
+    error: 'AI insights are temporarily unavailable: No AI analysis returned'
+  });
+});
+
+test.each([
+  [503, 'AI_NOT_CONFIGURED', { error: 'AI is not configured' }, 'AI is not configured'],
+  [502, 'AI_AUTH_ERROR', { message: 'Provider authentication failed' }, 'Provider authentication failed']
+])('returns readable AI fallback results for HTTP %s %s', async (status, code, payload, message) => {
+  const company = buildDemoCompanyData('TEST');
+  global.fetch.mockResolvedValue({ ok: false, status, json: async () => ({ code, ...payload }) });
+
+  const fallback = await fetchAIAssumptions(company);
+  expect(fallback).toMatchObject({
+    source: 'fallback',
+    provider: null,
+    reasoning: '',
+    assumptions: { wacc: 10, sharesOutstanding: company.sharesOutstanding },
+    error: `AI assumptions unavailable: ${code}: ${message}`
+  });
+  expect(fallback.assumptions.revenueGrowth).toHaveLength(5);
+  await expect(fetchDetailedAIInsights(company)).resolves.toEqual({
+    text: null,
+    error: `AI insights are temporarily unavailable: ${code}: ${message}`
+  });
 });

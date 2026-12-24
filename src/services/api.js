@@ -1,3 +1,5 @@
+import { buildFallbackDcfAssumptions } from '../utils/valuation/dcf';
+
 export const API_BASE_URL = (process.env.REACT_APP_API_URL || 'https://financial-valuation-backend-ebwf.onrender.com').replace(/\/+$/, '');
 
 const normalizeTicker = (ticker) => ticker.trim().toUpperCase();
@@ -39,13 +41,29 @@ export const buildDemoCompData = (ticker) => {
 
 const requestJson = async (path, options) => {
   const response = await fetch(`${API_BASE_URL}/api/${path}`, options);
-  if (!response.ok) throw new Error(`Request failed (HTTP ${response.status})`);
+  if (!response.ok) {
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      // Non-JSON error responses still have a useful HTTP status.
+    }
+    throw new Error(getApiErrorMessage(payload, `Request failed (HTTP ${response.status})`));
+  }
   return response.json();
 };
 
-const fetchTickerData = async (endpoint, symbol) => {
+const getApiErrorMessage = (payload, fallback) => {
+  const details = [payload?.message, payload?.error?.message, payload?.error]
+    .find((value) => typeof value === 'string' && value.trim());
+  const code = typeof payload?.code === 'string' && payload.code.trim();
+  return code ? `${code}: ${details || fallback}` : details || fallback;
+};
+
+const fetchTickerData = async (endpoint, symbol, { allowEmpty = false } = {}) => {
   const data = await requestJson(`${endpoint}/${encodeURIComponent(symbol)}`);
   if (!Array.isArray(data) || !data.length || !data[0]) {
+    if (allowEmpty) return [];
     throw new Error(`No ${endpoint} data found for ${symbol}`);
   }
   return data;
@@ -56,10 +74,13 @@ export const fetchCompanyFinancials = async (ticker) => {
   try {
     const [incomeData, balanceData, cashFlowData, profileData] = await Promise.all([
       fetchTickerData('income-statement', symbol),
-      fetchTickerData('balance-sheet', symbol),
-      fetchTickerData('cash-flow', symbol),
+      fetchTickerData('balance-sheet', symbol, { allowEmpty: true }),
+      fetchTickerData('cash-flow', symbol, { allowEmpty: true }),
       fetchTickerData('profile', symbol)
     ]);
+    const warnings = [];
+    if (!balanceData.length) warnings.push('Balance sheet data was unavailable; working capital defaults to $0.');
+    if (!cashFlowData.length) warnings.push('Cash flow statement data was unavailable; CapEx and FCF default to $0.');
     const financials = incomeData.slice(0, 5).reverse().map((item, idx) => {
       const cf = cashFlowData[cashFlowData.length - 1 - idx] || {};
       const bs = balanceData[balanceData.length - 1 - idx] || {};
@@ -91,9 +112,9 @@ export const fetchCompanyFinancials = async (ticker) => {
       marketCap: (profile.mktCap / 1000000) || 15000
     };
 
-    return { data: companyInfo, isDemo: false, error: null };
+    return { data: companyInfo, isDemo: false, error: null, warnings };
   } catch (error) {
-    return { data: buildDemoCompanyData(symbol), isDemo: true, error: error.message };
+    return { data: buildDemoCompanyData(symbol), isDemo: true, error: error.message, warnings: [] };
   }
 };
 
@@ -133,15 +154,15 @@ const requestAI = async (prompt, maxTokens) => {
     })
   });
   const text = data?.content?.[0]?.text;
-  if (typeof text !== 'string' || !text.trim()) throw new Error('No AI analysis returned');
-  return text;
+  if (typeof text !== 'string' || !text.trim()) throw new Error(getApiErrorMessage(data, 'No AI analysis returned'));
+  return { text, provider: data.provider || 'anthropic' };
 };
 
-export const fetchAIAssumptions = async (company) => {
+const requestDcfAssumptions = async (company) => {
   const financialSummary = company.financials.map(f =>
     `${f.year}: Revenue $${f.revenue.toFixed(0)}M (YoY: ${f.year > company.financials[0].year ? ((f.revenue / company.financials[company.financials.findIndex(x => x.year === f.year - 1)]?.revenue - 1) * 100).toFixed(1) : 'N/A'}%), EBITDA Margin: ${(f.ebitda / f.revenue * 100).toFixed(1)}%`
   ).join('; ');
-  const text = await requestAI(`You are a financial analyst. Based on this company's financial data, recommend DCF assumptions. Company: ${company.name}, Industry: ${company.industry}, Financials: ${financialSummary}.
+  const { text, provider } = await requestAI(`You are a financial analyst. Based on this company's financial data, recommend DCF assumptions. Company: ${company.name}, Industry: ${company.industry}, Financials: ${financialSummary}.
 
 Return ONLY a JSON object with these exact keys (no additional text):
 {
@@ -155,17 +176,43 @@ Return ONLY a JSON object with these exact keys (no additional text):
 Consider: historical growth trends, industry characteristics, margin sustainability, and economic conditions.`, 1000);
   const jsonMatch = text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) throw new Error('No DCF assumptions returned');
-  const assumptions = JSON.parse(jsonMatch[0]);
-  if (![assumptions.wacc, assumptions.terminalGrowth, assumptions.exitMultiple].every(Number.isFinite) ||
-      !Array.isArray(assumptions.revenueGrowth) ||
-      assumptions.revenueGrowth.length !== 5 ||
-      !assumptions.revenueGrowth.every(Number.isFinite)) {
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonMatch[0]);
+  } catch {
+    throw new Error('Invalid DCF assumptions returned');
+  }
+  const { wacc, terminalGrowth, exitMultiple, revenueGrowth, reasoning } = parsed;
+  if (![wacc, terminalGrowth, exitMultiple].every(Number.isFinite) ||
+      !Array.isArray(revenueGrowth) ||
+      revenueGrowth.length !== 5 ||
+      !revenueGrowth.every(Number.isFinite)) {
     throw new Error('Incomplete DCF assumptions returned');
   }
-  return assumptions;
+  return {
+    assumptions: { wacc, terminalGrowth, exitMultiple, revenueGrowth, sharesOutstanding: company.sharesOutstanding },
+    reasoning: typeof reasoning === 'string' ? reasoning : '',
+    source: 'ai',
+    provider,
+    error: null
+  };
 };
 
-export const fetchDetailedAIInsights = (company) => {
+export const fetchAIAssumptions = async (company) => {
+  try {
+    return await requestDcfAssumptions(company);
+  } catch (error) {
+    return {
+      assumptions: buildFallbackDcfAssumptions(company),
+      reasoning: '',
+      source: 'fallback',
+      provider: null,
+      error: `AI assumptions unavailable: ${error.message}`
+    };
+  }
+};
+
+const requestDetailedInsights = (company) => {
   const financialSummary = company.financials.map(f =>
     `${f.year}: Rev $${f.revenue.toFixed(0)}M, COGS $${f.cogs.toFixed(0)}M, OpEx $${f.opex.toFixed(0)}M (R&D: $${f.rdExpense.toFixed(0)}M, SG&A: $${f.sgaExpense.toFixed(0)}M), EBITDA $${f.ebitda.toFixed(0)}M, FCF $${f.fcf.toFixed(0)}M`
   ).join('; ');
@@ -183,4 +230,13 @@ Analyze:
 7. Valuation perspective
 
 Be concise but insightful. Focus on actionable insights for M&A evaluation.`, 1500);
+};
+
+export const fetchDetailedAIInsights = async (company) => {
+  try {
+    const { text } = await requestDetailedInsights(company);
+    return { text, error: null };
+  } catch (error) {
+    return { text: null, error: `AI insights are temporarily unavailable: ${error.message}` };
+  }
 };

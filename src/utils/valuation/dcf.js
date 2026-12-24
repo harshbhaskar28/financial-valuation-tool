@@ -1,3 +1,11 @@
+export const DEFAULT_DCF_ASSUMPTIONS = {
+  wacc: 10,
+  terminalGrowth: 2.5,
+  exitMultiple: 12,
+  revenueGrowth: [8, 7, 6, 5, 4],
+  sharesOutstanding: 100
+};
+
 export const calculateAverageGrowth = (financials) => {
   if (financials.length < 2) return 5;
   const growthRates = [];
@@ -6,6 +14,16 @@ export const calculateAverageGrowth = (financials) => {
     growthRates.push(growth);
   }
   return growthRates.reduce((a, b) => a + b, 0) / growthRates.length;
+};
+
+export const buildFallbackDcfAssumptions = (company) => {
+  const historicalGrowth = calculateAverageGrowth(company.financials);
+  const growth = Number.isFinite(historicalGrowth) ? historicalGrowth : 5;
+  return {
+    ...DEFAULT_DCF_ASSUMPTIONS,
+    revenueGrowth: [0.8, 0.7, 0.6, 0.5, 0.4].map((factor) => Math.max(growth * factor, 3)),
+    sharesOutstanding: company.sharesOutstanding
+  };
 };
 
 export const calculateDCF = (companyData, dcfAssumptions) => {

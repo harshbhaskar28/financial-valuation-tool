@@ -58,6 +58,7 @@ test('submits a ticker, falls back inline without an alert, and keeps the demo b
   expect(screen.queryByText(/could not load live financials/i)).not.toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
   expect(screen.getByRole('heading', { name: 'DCF Assumptions' })).toBeInTheDocument();
+  expect(screen.getByText(/Claude suggested these assumptions/i)).toBeInTheDocument();
   expect(screen.getByText('Demo Data:')).toBeInTheDocument();
   expect(alertSpy).not.toHaveBeenCalled();
 });
@@ -101,17 +102,58 @@ test('adds a fallback comparable and reports duplicate tickers inline', async ()
 test('loads live data and reports unavailable AI without substituting fake analysis', async () => {
   global.fetch.mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ totalCurrentAssets: 5000000 }] })
-    .mockResolvedValueOnce({ ok: true, json: async () => [{ freeCashFlow: 4000000 }] })
+    .mockResolvedValueOnce({ ok: true, json: async () => [{ freeCashFlow: 0 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ companyName: 'Live Co' }] })
-    .mockResolvedValue({ ok: false, status: 503 });
+    .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ code: 'AI_NOT_CONFIGURED', error: 'AI is not configured' }) })
+    .mockResolvedValueOnce({ ok: false, status: 502, json: async () => ({ code: 'AI_AUTH_ERROR', error: 'AI provider authentication failed' }) });
   render(<App />);
 
   userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'live{enter}');
-  await screen.findByText('AI assumptions are unavailable. Using default DCF assumptions.');
+  expect(await screen.findByText(/using default heuristic DCF assumptions.*AI_NOT_CONFIGURED/i)).toBeInTheDocument();
   expect(screen.queryByText('Demo Data:')).not.toBeInTheDocument();
+  expect(screen.queryByText(/AI-powered DCF assumptions generated|Claude/i)).not.toBeInTheDocument();
+
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  expect(screen.getByText('Using default heuristic DCF assumptions.')).toBeInTheDocument();
+  expect(screen.getByText(/AI_NOT_CONFIGURED: AI is not configured/i)).toBeInTheDocument();
+  expect(screen.queryByText(/AI-Generated DCF Assumptions|Claude/i)).not.toBeInTheDocument();
+
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   expect(screen.getByRole('heading', { name: 'Historical Financials - Live Co' })).toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Generate AI Insights' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('AI insights are temporarily unavailable.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('AI insights are temporarily unavailable: AI_AUTH_ERROR: AI provider authentication failed');
   expect(screen.queryByText('AI-Powered Financial Analysis')).not.toBeInTheDocument();
+  expect(screen.queryByText(/free cash flow generation is strong/i)).not.toBeInTheDocument();
+});
+
+test('labels missing statements as partial and keeps their warnings visible on data tabs', async () => {
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
+    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({ ok: true, json: async () => [{ companyName: 'Partial Co' }] });
+  render(<App />);
+
+  const input = screen.getByRole('textbox', { name: 'Ticker symbol' });
+  userEvent.type(input, 'part{enter}');
+  expect(await screen.findByRole('heading', { name: 'Data Loaded with Partial Financial Statements' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: /data loaded successfully/i })).not.toBeInTheDocument();
+  expect(screen.queryByText('Demo Data:')).not.toBeInTheDocument();
+  expect(screen.getByText(/balance sheet data was unavailable/i)).toBeInTheDocument();
+  expect(screen.getByText(/cash flow statement data was unavailable/i)).toBeInTheDocument();
+  await screen.findByRole('button', { name: 'Fetch Data' });
+
+  userEvent.click(screen.getByRole('button', { name: 'Financials' }));
+  expect(screen.getByRole('heading', { name: 'Historical Financials - Partial Co' })).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Partial financial statements for PART.');
+  expect(screen.getByRole('status')).toHaveTextContent('Balance sheet data was unavailable; working capital defaults to $0.');
+  expect(screen.getByRole('status')).toHaveTextContent('Cash flow statement data was unavailable; CapEx and FCF default to $0.');
+  expect(screen.queryByRole('button', { name: 'Dismiss notification' })).not.toBeInTheDocument();
+
+  userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
+  const nextInput = screen.getByRole('textbox', { name: 'Ticker symbol' });
+  userEvent.clear(nextInput);
+  userEvent.type(nextInput, 'demo{enter}');
+  expect(await screen.findByText('Demo Data:')).toBeInTheDocument();
+  expect(screen.queryByText(/partial financial statements for part/i)).not.toBeInTheDocument();
+  await screen.findByRole('button', { name: 'Fetch Data' });
 });

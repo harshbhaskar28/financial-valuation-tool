@@ -8,17 +8,10 @@ import TabNav from './components/layout/TabNav';
 import CompanySearchTab from './components/search/CompanySearchTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany, fetchDetailedAIInsights } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
-import { calculateAverageGrowth, calculateDCF, generateSensitivity } from './utils/valuation/dcf';
+import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivity } from './utils/valuation/dcf';
 
 const RECENT_TICKERS_KEY = 'valuation.recentTickers';
 const RECENT_TICKERS_LIMIT = 5;
-const DEFAULT_ASSUMPTIONS = {
-  wacc: 10,
-  terminalGrowth: 2.5,
-  exitMultiple: 12,
-  revenueGrowth: [8, 7, 6, 5, 4],
-  sharesOutstanding: 100
-};
 
 function readRecentTickers() {
   try {
@@ -34,11 +27,13 @@ export default function App() {
   const [ticker, setTicker] = useState('');
   const [companyData, setCompanyData] = useState(null);
   const [isDemoData, setIsDemoData] = useState(false);
+  const [dataWarnings, setDataWarnings] = useState([]);
   const [notification, setNotification] = useState(null);
-  const [dcfAssumptions, setDcfAssumptions] = useState(DEFAULT_ASSUMPTIONS);
-  const [hasAIAssumptions, setHasAIAssumptions] = useState(false);
+  const [dcfAssumptions, setDcfAssumptions] = useState(DEFAULT_DCF_ASSUMPTIONS);
+  const [aiAssumptionsStatus, setAiAssumptionsStatus] = useState({ source: null, provider: null, error: null });
   const [comps, setComps] = useState([]);
   const [aiInsight, setAiInsight] = useState('');
+  const [aiError, setAiError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [loadingAI, setLoadingAI] = useState(false);
   const [loadingComparable, setLoadingComparable] = useState(false);
@@ -61,28 +56,21 @@ export default function App() {
     setNotification(null);
     setLoading(true);
     try {
-      const { data, isDemo, error } = await fetchCompanyFinancials(symbol);
-      const avgGrowth = calculateAverageGrowth(data.financials);
+      const { data, isDemo, error, warnings } = await fetchCompanyFinancials(symbol);
       setCompanyData(data);
       setIsDemoData(isDemo);
+      setDataWarnings(warnings);
       if (isDemo) setNotification({ type: 'warning', message: `Could not load live financials for ${symbol}. ${error}` });
       setRecentTickers((previous) => [symbol, ...previous.filter((item) => item !== symbol)].slice(0, RECENT_TICKERS_LIMIT));
       setAiInsight('');
-      setHasAIAssumptions(false);
-      setDcfAssumptions({
-        ...DEFAULT_ASSUMPTIONS,
-        revenueGrowth: [0.8, 0.7, 0.6, 0.5, 0.4].map((factor) => Math.max(avgGrowth * factor, 3)),
-        sharesOutstanding: data.sharesOutstanding
-      });
+      setAiError(null);
+      setAiAssumptionsStatus({ source: null, provider: null, error: null });
+      setDcfAssumptions({ ...DEFAULT_DCF_ASSUMPTIONS, sharesOutstanding: data.sharesOutstanding });
 
-      try {
-        const { reasoning, ...assumptions } = await fetchAIAssumptions(data);
-        setDcfAssumptions({ ...assumptions, sharesOutstanding: data.sharesOutstanding });
-        setHasAIAssumptions(true);
-        setAiInsight(typeof reasoning === 'string' && reasoning ? reasoning : 'AI assumptions generated based on historical performance.');
-      } catch {
-        if (!isDemo) setNotification({ type: 'info', message: 'AI assumptions are unavailable. Using default DCF assumptions.' });
-      }
+      const { assumptions, reasoning, ...status } = await fetchAIAssumptions(data);
+      setDcfAssumptions(assumptions);
+      setAiAssumptionsStatus(status);
+      setAiInsight(reasoning);
     } finally {
       setLoading(false);
     }
@@ -92,12 +80,11 @@ export default function App() {
     if (!companyData || loading || loadingAI) return;
 
     setLoadingAI(true);
-    setAiInsight('Analyzing financial data and generating insights...');
+    setAiError(null);
     try {
-      setAiInsight(await fetchDetailedAIInsights(companyData));
-    } catch {
-      setAiInsight('');
-      setNotification({ type: 'error', message: 'AI insights are temporarily unavailable. Please try again.' });
+      const { text, error } = await fetchDetailedAIInsights(companyData);
+      setAiInsight(text);
+      setAiError(error);
     } finally {
       setLoadingAI(false);
     }
@@ -142,6 +129,18 @@ export default function App() {
               <strong>Demo Data:</strong> The financials for {companyData.ticker} are illustrative, not live market data.
             </AlertBanner>
           )}
+          {dataWarnings.length > 0 && (
+            <AlertBanner type="warning">
+              <strong>Partial financial statements for {companyData.ticker}.</strong>{' '}
+              {activeTab === 'search' ? (
+                'See the statement details below.'
+              ) : (
+                <ul className="list-disc pl-5">
+                  {dataWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+                </ul>
+              )}
+            </AlertBanner>
+          )}
           {activeTab === 'search' && (
             <CompanySearchTab
               ticker={ticker}
@@ -149,14 +148,21 @@ export default function App() {
               onSearch={searchCompany}
               companyData={companyData}
               isDemoData={isDemoData}
+              dataWarnings={dataWarnings}
               loading={loading}
               loadingAI={loadingAI}
               recentTickers={recentTickers}
-              hasAIAssumptions={hasAIAssumptions}
+              aiAssumptionsStatus={aiAssumptionsStatus}
             />
           )}
           {activeTab === 'financials' && companyData && (
-            <FinancialsTab companyData={companyData} aiInsight={aiInsight} loadingAI={loading || loadingAI} onGenerateInsights={generateDetailedInsights} />
+            <FinancialsTab
+              companyData={companyData}
+              aiInsight={aiInsight}
+              aiError={aiError}
+              loadingAI={loading || loadingAI}
+              onGenerateInsights={generateDetailedInsights}
+            />
           )}
           {activeTab === 'dcf' && companyData && dcfResults && (
             <DcfTab
@@ -165,7 +171,7 @@ export default function App() {
               sensitivityData={sensitivityData}
               dcfAssumptions={dcfAssumptions}
               onAssumptionsChange={setDcfAssumptions}
-              hasAIAssumptions={hasAIAssumptions}
+              aiAssumptionsStatus={aiAssumptionsStatus}
               loading={loading}
             />
           )}

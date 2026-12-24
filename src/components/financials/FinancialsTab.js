@@ -1,10 +1,13 @@
 import React from 'react';
 import { Loader } from 'lucide-react';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import AlertBanner from '../common/AlertBanner';
 import { CustomTooltip, MarginTooltip } from '../common/ChartTooltips';
 import { formatCurrency, formatPercent } from '../../utils/formatters';
 
-export default function FinancialsTab({ companyData, aiInsight, loadingAI, onGenerateInsights }) {
+const chartMargin = { top: 5, right: 20, left: 10, bottom: 5 };
+
+export default function FinancialsTab({ companyData, aiInsight, aiError, loadingAI, onGenerateInsights }) {
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
@@ -26,6 +29,7 @@ export default function FinancialsTab({ companyData, aiInsight, loadingAI, onGen
           </button>
         </div>
 
+        {aiError && <AlertBanner type="error">{aiError}</AlertBanner>}
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-gray-50">
@@ -109,14 +113,14 @@ export default function FinancialsTab({ companyData, aiInsight, loadingAI, onGen
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
           <h3 className="font-semibold mb-4">Revenue & EBITDA Trend</h3>
           <ResponsiveContainer width="100%" height={250}>
-            <LineChart data={companyData.financials}>
+            <LineChart data={companyData.financials} margin={chartMargin}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="year" />
-              <YAxis tickFormatter={(value) => formatCurrency(value, 0, false) + 'M'} />
+              <YAxis width="auto" tickFormatter={(value) => formatCurrency(value, 0, false) + 'M'} />
               <Tooltip content={<CustomTooltip />} />
               <Legend />
               <Line type="monotone" dataKey="revenue" stroke="#3b82f6" strokeWidth={2} name="Revenue" />
@@ -128,10 +132,10 @@ export default function FinancialsTab({ companyData, aiInsight, loadingAI, onGen
         <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
           <h3 className="font-semibold mb-4">Free Cash Flow</h3>
           <ResponsiveContainer width="100%" height={250}>
-            <BarChart data={companyData.financials}>
+            <BarChart data={companyData.financials} margin={chartMargin}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="year" />
-              <YAxis tickFormatter={(value) => formatCurrency(value, 0, false) + 'M'} />
+              <YAxis width="auto" tickFormatter={(value) => formatCurrency(value, 0, false) + 'M'} />
               <Tooltip content={<CustomTooltip />} />
               <Legend />
               <Bar dataKey="fcf" fill="#8b5cf6" name="FCF" />
@@ -142,10 +146,10 @@ export default function FinancialsTab({ companyData, aiInsight, loadingAI, onGen
         <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
           <h3 className="font-semibold mb-4">Operating Expense Breakdown</h3>
           <ResponsiveContainer width="100%" height={250}>
-            <BarChart data={companyData.financials}>
+            <BarChart data={companyData.financials} margin={chartMargin}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="year" />
-              <YAxis tickFormatter={(value) => formatCurrency(value, 0, false) + 'M'} />
+              <YAxis width="auto" tickFormatter={(value) => formatCurrency(value, 0, false) + 'M'} />
               <Tooltip content={<CustomTooltip />} />
               <Legend />
               <Bar dataKey="rdExpense" stackId="a" fill="#3b82f6" name="R&D" />
@@ -157,14 +161,14 @@ export default function FinancialsTab({ companyData, aiInsight, loadingAI, onGen
         <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
           <h3 className="font-semibold mb-4">Margin Trends</h3>
           <ResponsiveContainer width="100%" height={250}>
-            <LineChart data={companyData.financials.map(f => ({
+            <LineChart margin={chartMargin} data={companyData.financials.map(f => ({
               year: f.year,
               ebitdaMargin: (f.ebitda / f.revenue * 100),
               fcfMargin: (f.fcf / f.revenue * 100)
             }))}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="year" />
-              <YAxis tickFormatter={(value) => value + '%'} />
+              <YAxis width="auto" tickFormatter={(value) => value + '%'} />
               <Tooltip content={<MarginTooltip />} />
               <Legend />
               <Line type="monotone" dataKey="ebitdaMargin" stroke="#f59e0b" strokeWidth={2} name="EBITDA Margin" />
