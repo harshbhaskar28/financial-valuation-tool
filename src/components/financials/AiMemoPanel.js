@@ -13,6 +13,9 @@ const suggestedQuestions = [
   'How has free cash flow changed year over year?',
   'What do the balance sheet and debt levels tell us?'
 ];
+const attribution = ({ fallback, label, provider }) => (fallback ? label : provider && `AI-generated · ${provider}`);
+const Attribution = ({ result }) => attribution(result)
+  ? <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">{attribution(result)}</p> : null;
 const primaryButton = 'rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:opacity-50';
 
 export function useAnalyst(company) {
@@ -71,7 +74,7 @@ export default function AiMemoPanel({ company, analyst, disabled }) {
       {memoError && <AlertBanner type="error">{memoError}</AlertBanner>}
       {memo && (
         <article aria-label={`${company.ticker} investment memo`} className="space-y-4 rounded-lg bg-indigo-50/60 p-4">
-          {memo.provider && <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">AI-generated · {memo.provider}</p>}
+          <Attribution result={memo} />
           {sections.map(([field, label]) => {
             const content = memo.memo[field];
             return (
@@ -115,10 +118,11 @@ export default function AiMemoPanel({ company, analyst, disabled }) {
         </form>
         {qaError && <div className="mt-3"><AlertBanner type="error">{qaError}</AlertBanner></div>}
         <div aria-live="polite" className="space-y-3">
-          {exchanges.map(({ question, answer, citedMetrics }, index) => (
+          {exchanges.map(({ question, answer, citedMetrics, ...origin }, index) => (
             <article key={index} className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm">
               <h5 className="font-semibold text-slate-900">{question}</h5>
               <p className="mt-2 whitespace-pre-line text-slate-700">{answer}</p>
+              {origin.fallback && <div className="mt-2"><Attribution result={origin} /></div>}
               {citedMetrics.length > 0 && (
                 <ul aria-label="Cited metrics" className="mt-3 flex flex-wrap gap-2">
                   {citedMetrics.map((metric, metricIndex) => (

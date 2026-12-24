@@ -209,3 +209,19 @@ test('shows inline AI errors without adding artificial commentary', async () => 
   expect(screen.queryByRole('article')).not.toBeInTheDocument();
   expect(screen.queryByRole('list', { name: 'Cited metrics' })).not.toBeInTheDocument();
 });
+
+test('shows the backend label instead of an AI attribution for local fallback results', async () => {
+  const label = 'Local rules-based valuation summary (not AI-generated)';
+  const origin = { provider: 'local', fallback: true, label, error: null };
+  fetchAIMemo.mockResolvedValueOnce({ memo: {
+    summary: 'Reported figures.', bullThesis: [], bearThesis: [], moat: 'Not assessed.', risks: [], valuationTakeaway: 'Multiples.'
+  }, ...origin });
+  askAIAnalyst.mockResolvedValueOnce({ answer: 'Key figures.', citedMetrics: [], ...origin });
+  render(<Explorer company={buildDemoCompanyData('DEMO')} />);
+  choose('Generate Investment Memo');
+  await screen.findByRole('article', { name: 'DEMO investment memo' });
+  choose('How has free cash flow changed year over year?');
+  await screen.findByText('Key figures.');
+  expect(screen.getAllByText(label)).toHaveLength(2);
+  expect(screen.queryByText(/AI-generated ·/)).not.toBeInTheDocument();
+});

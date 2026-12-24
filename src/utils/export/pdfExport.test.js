@@ -70,6 +70,12 @@ test('prints the institutional equity bridge, 10-year model, and unavailable sen
   expect(pdf).toContain('(N/A) Tj');
 });
 
+test('heads local fallback commentary with its label rather than as AI-generated', () => {
+  const pdf = buildValuationPdf({ ...params, aiInsight: 'Reported figures.', aiInsightLabel: 'Local summary' }).output();
+  expect(pdf).toContain('Local summary');
+  expect(pdf).not.toContain('AI-Generated Commentary');
+});
+
 test('still exports when an AI insights request returned null', () => {
   const pdf = buildValuationPdf({ ...params, aiInsight: null }).output();
   expect(pdf).toMatch(/^%PDF-/);

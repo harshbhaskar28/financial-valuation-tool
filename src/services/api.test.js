@@ -451,6 +451,14 @@ test('posts exact memo and Q&A tasks and returns structured results', async () =
   ]);
 });
 
+test('structured AI passes through the local fallback flag and label', async () => {
+  const company = buildDemoCompanyData('TEST');
+  const origin = { provider: 'local', fallback: true, label: 'Local rules-based valuation summary (not AI-generated)' };
+  const result = { answer: 'Key figures.', citedMetrics: [] };
+  global.fetch.mockResolvedValueOnce(mockResponse({ ...origin, result }));
+  await expect(askAIAnalyst(company, 'How did sales change?')).resolves.toEqual({ ...result, ...origin, error: null });
+});
+
 test('structured AI returns honest error states for unconfigured or empty responses', async () => {
   const company = buildDemoCompanyData('TEST');
   global.fetch.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ code: 'AI_NOT_CONFIGURED', error: 'No key configured' }) })
