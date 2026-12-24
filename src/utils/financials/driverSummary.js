@@ -39,7 +39,8 @@ function periodMetrics(period, statements) {
   const cash = period.missingStatements.includes('cashFlow') ? {} : period.cashFlow;
   const balance = balanceSheetInputs(period);
   const opening = period.period === 'Q' ? quarterOpening(period, statements.quarterly)
-    : comparablePeriod(period, statements);
+    : (period.period === 'LTM' ? yearEarlier(period, statements.quarterly) : null)
+      ?? yearEarlier(period, statements.annual);
   const capex = Number.isFinite(cash.capitalExpenditure) ? Math.abs(cash.capitalExpenditure) : null;
   const da = income.depreciationAndAmortization ?? cash.depreciationAndAmortization ?? null;
   const values = {

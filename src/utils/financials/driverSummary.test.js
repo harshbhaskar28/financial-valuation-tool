@@ -44,6 +44,15 @@ test('compares annual plus LTM against a comparable trailing period, not the dis
   expect(yoy.revenue).toBe(25);
 });
 
+test('uses the year-ago quarterly balance sheet for LTM NWC even without comparable trailing flows', () => {
+  const quarterly = [period('2023-09-30', 25, 10, 'Q')];
+  const ltm = period('2024-09-30', 125, 16, 'LTM');
+  const { latest, prior, yoy } = buildPnlFcfSummary([ltm], { annual: [], quarterly });
+  expect(latest.changeInNwc).toBe(6);
+  expect(prior).toBeNull();
+  expect(yoy.revenue).toBeNull();
+});
+
 test('does not turn missing statements, non-comparable periods or unusable bases into zeroes', () => {
   const only = { ...period('2024-12-31', 100, 12), missingStatements: ['cashFlow', 'balanceSheet'] };
   const { latest, prior, yoy } = buildPnlFcfSummary([only]);
