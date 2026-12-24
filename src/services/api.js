@@ -22,18 +22,39 @@ const balanceValues = (balance) => ({
 });
 const positiveNumber = (value) => asNumber(value) > 0 ? asNumber(value) : null;
 
+const normalizeEstimateMetric = (metric) => ({
+  avg: asNumber(metric?.avg),
+  low: asNumber(metric?.low),
+  high: asNumber(metric?.high),
+  analystCount: asNumber(metric?.analystCount)
+});
+
+const normalizeEstimateYear = (year, period) => {
+  if (year?.period !== period) return null;
+  const eps = normalizeEstimateMetric(year.eps);
+  const revenue = normalizeEstimateMetric(year.revenue);
+  if ([...Object.values(eps), ...Object.values(revenue)].every((value) => value === null)) return null;
+  return { period, endDate: typeof year.endDate === 'string' ? year.endDate : null, eps, revenue };
+};
+
 export const normalizeConsensus = (consensus, quoteCurrency) => {
   if (!consensus || (consensus.currency && quoteCurrency && consensus.currency !== quoteCurrency)) return null;
   const mean = positiveNumber(consensus.mean);
   const median = positiveNumber(consensus.median);
-  if (mean === null && median === null) return null;
+  const currentYear = normalizeEstimateYear(consensus.estimates?.currentYear, '0y');
+  const nextYear = normalizeEstimateYear(consensus.estimates?.nextYear, '+1y');
+  const estimates = currentYear || nextYear ? { currentYear, nextYear } : null;
+  if (mean === null && median === null && !estimates) return null;
   return {
     mean,
     median,
     high: positiveNumber(consensus.high),
     low: positiveNumber(consensus.low),
     analystCount: positiveNumber(consensus.analystCount),
-    source: consensus.source ?? null
+    source: consensus.source ?? null,
+    asOf: consensus.asOf ?? null,
+    recommendation: consensus.recommendation ?? null,
+    estimates
   };
 };
 const statementForPeriod = (rows, income, index) => (rows.find((row) => income.date && row?.date === income.date)
@@ -205,6 +226,7 @@ const fetchUnifiedCompany = async (symbol) => {
       quoteCurrency: quote.currency ?? null,
       beta: asNumber(quote.beta),
       consensus: normalizeConsensus(payload.analystConsensus, quote.currency),
+      analystConsensusMeta: payload.analystConsensusMeta ?? null,
       sharesOutstanding: toMillions(quote.sharesOutstanding) ?? (marketCap !== null && price > 0 ? marketCap / price : null),
       marketCap,
       enterpriseValue: toMillions(quote.enterpriseValue),

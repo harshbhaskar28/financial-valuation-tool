@@ -158,7 +158,8 @@ export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssu
   });
   return (
     <div className="space-y-6">
-      <PriceTargetCard priceTarget={priceTarget} consensus={consensus} currentPrice={data.currentPrice} currency={companyData.quoteCurrency}
+      <PriceTargetCard priceTarget={priceTarget} consensus={consensus} analystConsensusMeta={companyData.analystConsensusMeta}
+        currentPrice={data.currentPrice} currency={companyData.quoteCurrency} estimateCurrency={companyData.currency}
         unavailableReason={isBank ? 'A model-implied value needs at least one valid bank valuation estimate.' : undefined} />
 
       <section className="workspace-card p-4 sm:p-6">
