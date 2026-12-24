@@ -1,6 +1,7 @@
 import { buildFallbackDcfAssumptions } from '../utils/valuation/dcf';
 import { calculateNetDebt, calculateTargetCompsRow } from '../utils/valuation/comps';
 import { computeCommonSize, computeYoYGrowth } from '../utils/financials/ratios';
+import { buildFallbackDriverCommentary, normalizeDriverCommentary } from '../utils/financials/driverSummary';
 import {
   balanceSheetInputs, buildDemoStatements, latestBalanceSheetInputs,
   normalizeLegacyStatements, normalizeStatements, summarizeStatements, toMillions
@@ -126,6 +127,25 @@ const getApiErrorMessage = (payload, fallback) => {
     .find((value) => typeof value === 'string' && value.trim());
   const code = typeof payload?.code === 'string' && payload.code.trim();
   return code ? `${code}: ${details || fallback}` : details || fallback;
+};
+
+export const fetchDriverCommentary = async (company, periods) => {
+  const fallback = { ...buildFallbackDriverCommentary(company, periods), provider: null, error: null };
+  const symbol = normalizeTicker(company.ticker);
+  if (!symbol || company.statements?.source === 'demo') return fallback;
+  try {
+    const data = await requestJson(`driver-commentary/${encodeURIComponent(symbol)}`);
+    const commentary = normalizeDriverCommentary(data, fallback);
+    if (commentary.source !== 'backend') return fallback;
+    return {
+      ...commentary,
+      provider: data.provider ?? null,
+      fallback: data.fallback === true,
+      label: typeof data.label === 'string' ? data.label.trim() : null
+    };
+  } catch {
+    return fallback;
+  }
 };
 
 const fetchTickerData = async (endpoint, symbol) => {

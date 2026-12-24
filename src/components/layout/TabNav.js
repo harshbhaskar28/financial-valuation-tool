@@ -1,9 +1,10 @@
 import React from 'react';
-import { Calculator, ChartNoAxesCombined, DollarSign, FileText, Search } from 'lucide-react';
+import { Calculator, ChartNoAxesCombined, DollarSign, FileText, Search, Table2 } from 'lucide-react';
 
 const TABS = [
   { id: 'search', label: 'Company Search', icon: Search },
   { id: 'financials', label: 'Financials', icon: FileText, requiresCompany: true },
+  { id: 'summary', label: 'P&L & FCF Summary', icon: Table2, requiresCompany: true },
   { id: 'dcf', label: 'DCF Model', icon: Calculator, requiresCompany: true },
   { id: 'comps', label: 'Comps Analysis', icon: DollarSign, requiresCompany: true },
   { id: 'valuation', label: 'Football Field', icon: ChartNoAxesCombined, requiresCompany: true }

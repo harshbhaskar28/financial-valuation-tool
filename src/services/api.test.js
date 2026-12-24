@@ -8,10 +8,31 @@ import {
   fetchCompanyFinancials,
   fetchComparableCompany,
   fetchDetailedAIInsights,
+  fetchDriverCommentary,
   fetchSuggestedPeers
 } from './api';
 
 const originalFetch = global.fetch;
+
+test('loads driver commentary with backend local fallback metadata and a safe ticker path', async () => {
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+    provider: 'local', fallback: true, label: 'Rules-based from filings',
+    categories: { revenue: { bullets: [{ text: 'Mix helped.', sourceType: '10-K', sourceLabel: 'Annual filing' }] } }
+  }) });
+  const result = await fetchDriverCommentary({ ticker: ' test/a ' }, []);
+  expect(global.fetch).toHaveBeenCalledWith(`${API_BASE_URL}/api/driver-commentary/TEST%2FA`, undefined);
+  expect(result).toMatchObject({ source: 'backend', provider: 'local', fallback: true, label: 'Rules-based from filings', error: null });
+  expect(result.categories.revenue.bullets[0].sourceType).toBe('10-K');
+});
+
+test.each([404, 503, 'network', 'empty'])('falls back cleanly when the commentary endpoint returns %s', async (status) => {
+  if (status === 'network') global.fetch.mockRejectedValueOnce(new Error('offline'));
+  else if (status === 'empty') global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ categories: {} }) });
+  else global.fetch.mockResolvedValueOnce({ ok: false, status, json: async () => ({ error: 'Unavailable' }) });
+  await expect(fetchDriverCommentary({ ticker: 'TEST' }, [])).resolves.toMatchObject({
+    source: 'fallback', provider: null, error: null, headline: 'No financial statements are available.'
+  });
+});
 const income = [
   { date: '2024-12-31', revenue: 120000000, ebitda: 30000000, operatingIncome: 20000000, netIncome: 10000000 },
   { date: '2023-12-31', revenue: 100000000, ebitda: 22000000 }

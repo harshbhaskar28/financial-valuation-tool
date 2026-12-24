@@ -7,6 +7,7 @@ import FinancialsTab from './components/financials/FinancialsTab';
 import Header from './components/layout/Header';
 import TabNav from './components/layout/TabNav';
 import CompanySearchTab from './components/search/CompanySearchTab';
+import BankerSummaryTab from './components/summary/BankerSummaryTab';
 import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
@@ -190,6 +191,9 @@ export default function App() {
               analyst={analyst}
               loading={loading}
             />
+          )}
+          {activeTab === 'summary' && companyData && (
+            <BankerSummaryTab key={companyData.ticker} companyData={companyData} loading={loading} />
           )}
           {dcfAvailable && (
             <DcfTab
