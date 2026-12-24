@@ -1,142 +1,206 @@
-import React from 'react';
-import { Loader } from 'lucide-react';
-import { formatCurrency } from '../../utils/formatters';
+import React, { useEffect, useState } from 'react';
+import { CartesianGrid, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from 'recharts';
+import { fetchSuggestedPeers } from '../../services/api';
+import { formatCurrency, formatNumber, formatPercent } from '../../utils/formatters';
+import { calculateCompsSummary, calculateImpliedValuations, calculateTargetCompsRow, MULTIPLE_LABELS, priceUpside } from '../../utils/valuation/comps';
 
-export default function CompsTab({ companyData, comps, compTicker, loading, onTickerChange, onAddComparable, onRemoveComparable }) {
+const percentage = (value) => Number.isFinite(value) ? formatPercent(value) : '—';
+const multiple = (value) => Number.isFinite(value) && value >= 0 ? `${formatNumber(value, 2)}x` : 'N/M';
+const amount = (value, decimals = 0) => Number.isFinite(value) ? `${value < 0 ? '−' : ''}${formatCurrency(value, decimals)}` : '—';
+const MULTIPLES = Object.entries(MULTIPLE_LABELS);
+const SUMMARY_ROWS = [['p25', '25th Percentile'], ['median', 'Median'], ['mean', 'Mean'], ['p75', '75th Percentile']];
+const PERCENT_METRICS = { revenueGrowth: 'Revenue growth', ebitdaMargin: 'EBITDA margin' };
+const COLUMNS = [
+  ['marketCap', 'Mkt Cap ($M)', amount], ['enterpriseValue', 'EV ($M)', amount], ['revenue', 'Revenue ($M)', amount],
+  ['revenueGrowth', 'Rev Growth', percentage], ['ebitdaMargin', 'EBITDA Margin', percentage],
+  ...MULTIPLES.map(([id, label]) => [id, label, multiple])
+];
+
+function TradingScatter({ target, comps }) {
+  const [xMetric, setXMetric] = useState('revenueGrowth');
+  const [yMetric, setYMetric] = useState('evEbitda');
+  const hasPoint = (row) => Number.isFinite(row[xMetric]) && Number.isFinite(row[yMetric]) && row[yMetric] >= 0;
+  const peers = comps.filter(hasPoint);
+  const targetPoints = hasPoint(target) ? [target] : [];
+  return (
+    <section className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+      <div className="flex flex-wrap justify-between gap-3 mb-4">
+        <h3 className="font-semibold">Growth / Margin vs Multiple</h3>
+        <div className="flex flex-wrap gap-3 text-sm">
+          <label>X-axis <select className="border rounded-md p-2" value={xMetric} onChange={(event) => setXMetric(event.target.value)}>
+            {Object.entries(PERCENT_METRICS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></label>
+          <label>Y-axis <select className="border rounded-md p-2" value={yMetric} onChange={(event) => setYMetric(event.target.value)}>
+            {MULTIPLES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select></label>
+        </div>
+      </div>
+      {peers.length || targetPoints.length ? (
+        <div role="img" aria-label={`${PERCENT_METRICS[xMetric]} versus ${MULTIPLE_LABELS[yMetric]} for the target and available peers. See the trading multiples table for data.`}>
+          <ResponsiveContainer width="100%" height={310}>
+            <ScatterChart margin={{ top: 10, right: 25, bottom: 10 }}>
+              <CartesianGrid strokeDasharray="3 3" />
+              <XAxis type="number" dataKey={xMetric} name={PERCENT_METRICS[xMetric]} domain={['dataMin', 'dataMax']} tickFormatter={percentage} />
+              <YAxis type="number" dataKey={yMetric} name={MULTIPLE_LABELS[yMetric]} tickFormatter={multiple} />
+              <Tooltip content={({ active, payload }) => {
+                const row = payload?.[0]?.payload;
+                return active && row ? (
+                  <div className="bg-white rounded-lg border p-3 shadow text-sm">
+                    <strong>{row.ticker}{row.isDemo ? ' · Demo' : ''}</strong>
+                    <p>{PERCENT_METRICS[xMetric]}: {percentage(row[xMetric])}</p>
+                    <p>{MULTIPLE_LABELS[yMetric]}: {multiple(row[yMetric])}</p>
+                  </div>
+                ) : null;
+              }} />
+              <Legend />
+              <Scatter name="Peers" data={peers} fill="#0f766e" />
+              <Scatter name="Target" data={targetPoints} fill="#2563eb" shape="diamond" />
+            </ScatterChart>
+          </ResponsiveContainer>
+        </div>
+      ) : <p className="text-sm text-gray-600">No companies have data for both selected metrics.</p>}
+    </section>
+  );
+}
+
+export default function CompsTab({ companyData, comps, compTicker, loading, onTickerChange, onAddComparables, onRemoveComparable }) {
+  const { ticker, currentPrice } = companyData;
+  const [suggestions, setSuggestions] = useState(null);
+  useEffect(() => {
+    let active = true;
+    fetchSuggestedPeers(ticker).then((result) => {
+      if (active) setSuggestions({ ...result, target: ticker });
+    });
+    return () => { active = false; };
+  }, [ticker]);
+
+  const currentSuggestions = suggestions?.target === ticker ? suggestions : null;
+  const availablePeers = (currentSuggestions?.peers || []).filter(({ symbol }) =>
+    symbol !== ticker && !comps.some((comp) => comp.ticker === symbol));
+  const target = calculateTargetCompsRow(companyData);
+  const summary = calculateCompsSummary(comps);
+  const implied = calculateImpliedValuations(companyData, summary);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (await onAddComparables([compTicker])) onTickerChange('');
+  };
+
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
-        <h2 className="text-xl font-semibold mb-4">Comparable Companies Analysis</h2>
-
-        <div className="mb-6">
-          <p className="text-sm text-gray-600 mb-4">Add comparable companies to benchmark multiples and valuation</p>
-          <div className="flex gap-4">
-            <input
-              type="text"
-              placeholder="Enter comp ticker (e.g., GOOGL, META)"
-              value={compTicker}
-              onChange={(e) => onTickerChange(e.target.value.toUpperCase())}
-              className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200 shadow-sm hover:shadow-md"
-              onKeyDown={(e) => e.key === 'Enter' && onAddComparable()}
-            />
-            <button
-              onClick={onAddComparable}
-              disabled={!compTicker.trim() || loading}
-              className="px-6 py-2.5 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 disabled:from-gray-300 disabled:to-gray-400 disabled:cursor-not-allowed font-medium shadow-md hover:shadow-lg transition-all duration-200 transform hover:scale-105 disabled:transform-none disabled:shadow-none"
-            >
-              {loading ? (
-                <>
-                  <Loader className="w-4 h-4 animate-spin inline mr-2" />
-                  Loading...
-                </>
-              ) : (
-                'Add Comparable'
-              )}
-            </button>
+      <section className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+        <h2 className="text-xl font-semibold mb-2">Comparable Companies Analysis</h2>
+        <p className="text-sm text-gray-600 mb-5">Benchmark the target against its peers using the latest annual financials.</p>
+        <div className="bg-blue-50 rounded-lg border border-blue-100 p-4 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">Suggested Peers</h3>
+            {availablePeers.length > 0 && (
+              <button type="button" className="text-sm font-semibold text-blue-700 disabled:opacity-50" disabled={loading}
+                onClick={() => onAddComparables(availablePeers.map(({ symbol }) => symbol))}>Load All Suggested</button>
+            )}
           </div>
+          {!currentSuggestions && <p className="mt-2 text-sm text-gray-600" role="status">Finding peers for {ticker}…</p>}
+          {currentSuggestions?.group && (
+            <p className="mt-1 text-sm text-gray-600">{currentSuggestions.group}{currentSuggestions.source === 'fallback' ? ' · Local peer list' : ''}</p>
+          )}
+          {currentSuggestions && (
+            <div className="flex flex-wrap gap-2 mt-3">
+              {availablePeers.map(({ symbol, name }) => (
+                <button key={symbol} type="button" title={name || undefined} disabled={loading} onClick={() => onAddComparables([symbol])}
+                  className="rounded-full border border-blue-200 bg-white px-3 py-1 text-sm font-semibold text-blue-800 hover:border-blue-500 disabled:opacity-50">
+                  {symbol}
+                </button>
+              ))}
+              {!availablePeers.length && <p className="text-sm text-gray-600">
+                {currentSuggestions.peers.length ? 'All suggested peers are already added.' : 'No suggestions available. Enter a peer ticker below.'}
+              </p>}
+            </div>
+          )}
         </div>
+        <form onSubmit={submit} className="flex flex-wrap gap-3">
+          <input aria-label="Comparable ticker" type="text" placeholder="Enter comp ticker (e.g., GOOGL, META)"
+            value={compTicker} disabled={loading} onChange={(event) => onTickerChange(event.target.value.toUpperCase())}
+            className="flex-1 min-w-48 px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
+          <button type="submit" disabled={!compTicker.trim() || loading}
+            className="px-5 py-2.5 bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-50 font-medium">
+            Add Comparable
+          </button>
+        </form>
+        {loading && <p className="mt-2 text-sm text-gray-600" role="status">Loading comparables…</p>}
+      </section>
 
-        {/* Trading Multiples Table */}
-        <div className="bg-gray-50 rounded-xl p-6 border border-gray-200">
-          <h3 className="font-semibold mb-4">Trading Multiples Comparison</h3>
+      <section className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+        <h3 className="font-semibold mb-3">Institutional Trading Multiples</h3>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm whitespace-nowrap tabular-nums">
+            <thead className="bg-gray-50">
+              <tr>
+                <th scope="col" className="text-left p-3">Company</th>
+                {COLUMNS.map(([id, label]) => <th key={id} scope="col" className="text-right p-3">{label}</th>)}
+                <th scope="col" className="text-right p-3">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {[target, ...comps].map((row, index) => (
+                <tr key={row.ticker} className={index === 0 ? 'bg-blue-50 font-semibold' : 'hover:bg-gray-50'}>
+                  <th scope="row" className="text-left p-3">
+                    <span>{row.name}</span>
+                    <span className="block text-xs text-gray-600">{row.ticker}{index === 0 ? ' · Target' : ''}{row.isDemo ? ' · Demo' : ''}</span>
+                  </th>
+                  {COLUMNS.map(([id, , format]) => (
+                    <td key={id} className="text-right p-3">
+                      {format(row[id])}{id === 'enterpriseValue' && row.evEstimated && Number.isFinite(row[id]) ? ' *' : ''}
+                    </td>
+                  ))}
+                  <td className="text-right p-3">{index === 0 ? '—' : (
+                    <button type="button" className="text-red-700 hover:underline" onClick={() => onRemoveComparable(row.ticker)}>Remove</button>
+                  )}</td>
+                </tr>
+              ))}
+              {comps.length ? SUMMARY_ROWS.map(([key, label]) => (
+                <tr key={key} className={key === 'median' ? 'bg-teal-50 font-semibold' : 'bg-gray-50'}>
+                  <th scope="row" className="p-3 text-left">{label}</th>
+                  {COLUMNS.map(([id, , format]) => <td key={id} className="p-3 text-right">{summary[id] ? format(summary[id][key]) : '—'}</td>)}
+                  <td className="text-right p-3">—</td>
+                </tr>
+              )) : <tr><td className="p-3 text-gray-600 text-center" colSpan={COLUMNS.length + 2}>Add comparable companies to see benchmarking analysis</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-3 text-xs text-gray-600">Statistics use peers only. N/M = not meaningful.
+          {[target, ...comps].some((row) => row.evEstimated && Number.isFinite(row.enterpriseValue)) && ' * EV uses market cap where debt or cash is unavailable.'}
+          {comps.some(({ isDemo }) => isDemo) && ' Peer statistics include illustrative demo values.'}
+        </p>
+      </section>
+
+      {comps.length > 0 && (
+        <section className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
+          <h3 className="font-semibold mb-2">Implied Valuation from Comps</h3>
+          <p className="text-sm text-gray-600 mb-4">Peer multiples applied to the target, in dollars per share and upside/downside versus its current price.
+            {target.netDebt === null && ' Net debt is unavailable; EV-based valuations assume a zero adjustment.'}
+          </p>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-white">
-                <tr>
-                  <th className="text-left p-3 font-semibold">Company</th>
-                  <th className="text-right p-3 font-semibold">Market Cap ($M)</th>
-                  <th className="text-right p-3 font-semibold">Revenue ($M)</th>
-                  <th className="text-right p-3 font-semibold">EBITDA ($M)</th>
-                  <th className="text-right p-3 font-semibold">EV/Revenue</th>
-                  <th className="text-right p-3 font-semibold">EV/EBITDA</th>
-                  <th className="text-center p-3 font-semibold">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                <tr className="bg-blue-50 font-medium">
-                  <td className="p-3">{companyData.name} (Target)</td>
-                  <td className="text-right p-3 font-mono">{formatCurrency(companyData.marketCap, 0)}</td>
-                  <td className="text-right p-3 font-mono">{formatCurrency(companyData.financials[companyData.financials.length - 1].revenue, 0)}</td>
-                  <td className="text-right p-3 font-mono">{formatCurrency(companyData.financials[companyData.financials.length - 1].ebitda, 0)}</td>
-                  <td className="text-right p-3">
-                    {((companyData.marketCap + 500) / companyData.financials[companyData.financials.length - 1].revenue).toFixed(2)}x
-                  </td>
-                  <td className="text-right p-3">
-                    {((companyData.marketCap + 500) / companyData.financials[companyData.financials.length - 1].ebitda).toFixed(2)}x
-                  </td>
-                  <td className="text-center p-3">-</td>
-                </tr>
-                {comps.map((comp) => (
-                  <tr key={comp.ticker} className="hover:bg-gray-50">
-                    <td className="p-3">{comp.name}</td>
-                    <td className="text-right p-3 font-mono">{formatCurrency(comp.marketCap, 0)}</td>
-                    <td className="text-right p-3 font-mono">{formatCurrency(comp.revenue, 0)}</td>
-                    <td className="text-right p-3 font-mono">{formatCurrency(comp.ebitda, 0)}</td>
-                    <td className="text-right p-3">{comp.evRevenue.toFixed(2)}x</td>
-                    <td className="text-right p-3">{comp.evEbitda.toFixed(2)}x</td>
-                    <td className="text-center p-3">
-                      <button
-                        onClick={() => onRemoveComparable(comp.ticker)}
-                        className="px-3 py-1 text-xs font-medium text-red-600 hover:text-white hover:bg-red-600 rounded-md transition-all duration-200"
-                      >
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
+            <table className="w-full text-sm whitespace-nowrap tabular-nums">
+              <thead className="bg-gray-50"><tr>
+                {['Method', '25th Percentile', 'Median', '75th Percentile'].map((label, index) => (
+                  <th key={label} scope="col" className={index ? 'text-right p-3' : 'text-left p-3'}>{label}</th>
                 ))}
-                {comps.length > 0 && (
-                  <tr className="bg-green-50 font-semibold">
-                    <td className="p-3">Median</td>
-                    <td className="text-right p-3">-</td>
-                    <td className="text-right p-3">-</td>
-                    <td className="text-right p-3">-</td>
-                    <td className="text-right p-3">
-                      {(comps.reduce((sum, c) => sum + c.evRevenue, 0) / comps.length).toFixed(2)}x
-                    </td>
-                    <td className="text-right p-3">
-                      {(comps.reduce((sum, c) => sum + c.evEbitda, 0) / comps.length).toFixed(2)}x
-                    </td>
-                    <td className="text-center p-3">-</td>
-                  </tr>
-                )}
-                {comps.length === 0 && (
-                  <tr>
-                    <td className="p-3 text-gray-500 text-center" colSpan="7">Add comparable companies to see benchmarking analysis</td>
-                  </tr>
-                )}
+              </tr></thead>
+              <tbody className="divide-y divide-gray-100">
+                {MULTIPLES.map(([id, label]) => <tr key={id}>
+                  <th scope="row" className="p-3 text-left">{label}</th>
+                  {['low', 'mid', 'high'].map((key) => <td key={key} className="p-3 text-right">
+                    <span className="font-semibold">{amount(implied[id]?.[key], 2)}</span>
+                    {Number.isFinite(implied[id]?.[key]) && <span className="block text-xs text-gray-600">{percentage(priceUpside(implied[id][key], currentPrice))}</span>}
+                  </td>)}
+                </tr>)}
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
+      )}
 
-        {comps.length > 0 && (
-          <div className="mt-6 p-4 bg-green-50 border border-green-200 rounded-lg">
-            <h4 className="font-semibold text-green-900 mb-2">Implied Valuation Based on Comps</h4>
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <span className="text-gray-600">EV/Revenue Multiple:</span>
-                <span className="ml-2 font-semibold font-mono">
-                  {formatCurrency(((comps.reduce((sum, c) => sum + c.evRevenue, 0) / comps.length) *
-                    companyData.financials[companyData.financials.length - 1].revenue), 0)}M
-                </span>
-              </div>
-              <div>
-                <span className="text-gray-600">EV/EBITDA Multiple:</span>
-                <span className="ml-2 font-semibold font-mono">
-                  {formatCurrency(((comps.reduce((sum, c) => sum + c.evEbitda, 0) / comps.length) *
-                    companyData.financials[companyData.financials.length - 1].ebitda), 0)}M
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-          <p className="text-sm text-blue-800">
-            💡 <strong>Tip:</strong> Add 3-5 comparable companies in the {companyData.industry} industry to get robust median multiples for valuation benchmarking.
-          </p>
-        </div>
-      </div>
+      <TradingScatter target={target} comps={comps} />
     </div>
   );
 }

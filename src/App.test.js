@@ -1,7 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { API_BASE_URL } from './services/api';
+import { API_BASE_URL, buildDemoCompanyData } from './services/api';
+import { formatCurrency } from './utils/formatters';
+import { calculateDCF } from './utils/valuation/dcf';
 
 jest.mock('recharts', () => ({ ResponsiveContainer: () => null }));
 
@@ -30,7 +32,7 @@ test('renders the heading and navigation with data views disabled until a compan
   render(<App />);
   expect(screen.getByRole('heading', { name: 'Financial Analysis & Valuation Tool' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Company Search' })).toBeEnabled();
-  for (const name of ['Financials', 'DCF Model', 'Comps Analysis']) {
+  for (const name of ['Financials', 'DCF Model', 'Comps Analysis', 'Football Field']) {
     expect(screen.getByRole('button', { name })).toBeDisabled();
   }
   expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeDisabled();
@@ -99,11 +101,121 @@ test('adds a fallback comparable and reports duplicate tickers inline', async ()
   expect(screen.getAllByText('META Corp')).toHaveLength(1);
 });
 
+test('loads a suggested peer and remaining peers, then reconciles peer valuations in the football field', async () => {
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
+  await screen.findByText('Demo Data:');
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  expect(screen.getByRole('row', { name: /AAPL Corporation/i })).toHaveTextContent('$15,500');
+  userEvent.click(await screen.findByRole('button', { name: 'MSFT' }));
+  expect(await screen.findByText('MSFT Corp')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'MSFT' })).not.toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Load All Suggested' }));
+  await screen.findByText('All suggested peers are already added.');
+
+  const [tradingTable] = screen.getAllByRole('table');
+  for (const label of ['25th Percentile', 'Median', 'Mean', '75th Percentile']) {
+    expect(within(tradingTable).getByRole('row', { name: new RegExp(`^${label}`) })).toHaveTextContent(/\d+\.\d+x/);
+  }
+  expect(within(tradingTable).getByRole('row', { name: /^Median/ }).textContent.replace('Median', ''))
+    .not.toBe(within(tradingTable).getByRole('row', { name: /^Mean/ }).textContent.replace('Mean', ''));
+
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  expect(screen.getByRole('heading', { name: 'Valuation Football Field' })).toBeInTheDocument();
+  for (const row of ['DCF (Exit Multiple)', 'DCF (Perpetuity Growth)', 'Comps (EV/EBITDA)', '52-Week Range', 'Dividend Discount Model']) {
+    expect(screen.getByRole('rowheader', { name: row })).toBeInTheDocument();
+  }
+  const midInput = screen.getByRole('spinbutton', { name: 'P/E mid multiple' });
+  userEvent.type(midInput, '60');
+  expect(screen.getByRole('row', { name: /^Historical P\/E/ })).toHaveTextContent('$145.20');
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  expect(screen.getByRole('spinbutton', { name: 'P/E mid multiple' })).toHaveValue(60);
+});
+
+test('clears peer rows and the pending comparable ticker when the target changes', async () => {
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
+  await screen.findByText('Demo Data:');
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  userEvent.click(await screen.findByRole('button', { name: 'MSFT' }));
+  await screen.findByText('MSFT Corp');
+  userEvent.type(screen.getByPlaceholderText(/enter comp ticker/i), 'META');
+
+  userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
+  const input = screen.getByRole('textbox', { name: 'Ticker symbol' });
+  userEvent.clear(input);
+  userEvent.type(input, 'nvda{enter}');
+  await screen.findByText('NVDA Corporation (NVDA)');
+
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  await screen.findByRole('button', { name: 'AMD' });
+  expect(screen.queryByText('MSFT Corp')).not.toBeInTheDocument();
+  expect(screen.getByPlaceholderText(/enter comp ticker/i)).toHaveValue('');
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  expect(screen.queryByRole('rowheader', { name: 'Comps (EV/EBITDA)' })).not.toBeInTheDocument();
+});
+
+test('uses equity-bridged DCF prices for the football field, including edited bridge inputs and WACC ranges', async () => {
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
+  await screen.findByText('Demo Data:');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeEnabled());
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Cash & Equivalents' }), { target: { value: '1600' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Preferred Stock' }), { target: { value: '25' } });
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+
+  const company = buildDemoCompanyData('AAPL');
+  const models = [11, 10, 9].map((wacc) => calculateDCF(company, {
+    ...validAssumptions, wacc, cashAndEquivalents: 1600, preferredStock: 25
+  }));
+  for (const [label, key] of [
+    ['Exit Multiple', 'npvPerShareExitMultiple'], ['Perpetuity Growth', 'npvPerSharePerpetuity']
+  ]) {
+    const row = screen.getByRole('row', { name: (name) => name.startsWith(`DCF (${label})`) });
+    const cells = within(row).getAllByRole('cell');
+    models.forEach((model, index) => expect(cells[index]).toHaveTextContent(formatCurrency(model[key], 2)));
+  }
+
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Shares Outstanding (millions)' }), { target: { value: '0' } });
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  expect(screen.queryByRole('rowheader', { name: /^DCF/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('rowheader', { name: '52-Week Range' })).toBeInTheDocument();
+});
+
+test('keeps a positive DCF midpoint when a WACC sensitivity endpoint is negative', async () => {
+  const company = buildDemoCompanyData('AAPL');
+  const priceAt = (wacc, totalDebt) => calculateDCF(company, {
+    ...validAssumptions, wacc, totalDebt
+  });
+  const totalDebt = company.cashAndCashEquivalents
+    + (priceAt(10, 0).evExitMultiple + priceAt(11, 0).evExitMultiple) / 2;
+  const mid = priceAt(10, totalDebt).npvPerShareExitMultiple;
+  expect(mid).toBeGreaterThan(0);
+  expect(priceAt(11, totalDebt).npvPerShareExitMultiple).toBeLessThan(0);
+
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
+  await screen.findByText('Demo Data:');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeEnabled());
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Total Debt' }), { target: { value: String(totalDebt) } });
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+
+  const row = screen.getByRole('row', { name: /^DCF \(Exit Multiple\)/ });
+  const [lowCell, midCell, highCell] = within(row).getAllByRole('cell');
+  expect(lowCell).toHaveTextContent(formatCurrency(mid, 2));
+  expect(midCell).toHaveTextContent(formatCurrency(mid, 2));
+  expect(highCell).toHaveTextContent(formatCurrency(priceAt(9, totalDebt).npvPerShareExitMultiple, 2));
+});
+
 test('loads live data and reports unavailable AI without substituting fake analysis', async () => {
   global.fetch.mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
-    .mockResolvedValueOnce({ ok: true, json: async () => [{ totalCurrentAssets: 5000000 }] })
+    .mockResolvedValueOnce({ ok: true, json: async () => [{ totalCurrentAssets: 5000000, totalDebt: 32000000, cashAndCashEquivalents: 12000000 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ freeCashFlow: 0 }] })
-    .mockResolvedValueOnce({ ok: true, json: async () => [{ companyName: 'Live Co' }] })
+    .mockResolvedValueOnce({ ok: true, json: async () => [{ companyName: 'Live Co', mktCap: 200000000, price: 20 }] })
     .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ code: 'AI_NOT_CONFIGURED', error: 'AI is not configured' }) })
     .mockResolvedValueOnce({ ok: false, status: 502, json: async () => ({ code: 'AI_AUTH_ERROR', error: 'AI provider authentication failed' }) });
   render(<App />);
@@ -124,6 +236,11 @@ test('loads live data and reports unavailable AI without substituting fake analy
   expect(await screen.findByRole('alert')).toHaveTextContent('AI insights are temporarily unavailable: AI_AUTH_ERROR: AI provider authentication failed');
   expect(screen.queryByText('AI-Powered Financial Analysis')).not.toBeInTheDocument();
   expect(screen.queryByText(/free cash flow generation is strong/i)).not.toBeInTheDocument();
+
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  await screen.findByText('No suggestions available. Enter a peer ticker below.');
+  const target = screen.getByRole('row', { name: /Live Co/ });
+  expect(within(target).getByRole('cell', { name: '$220' })).toBeInTheDocument();
 });
 
 test('labels missing statements as partial and keeps their warnings visible on data tabs', async () => {
@@ -148,6 +265,10 @@ test('labels missing statements as partial and keeps their warnings visible on d
   expect(screen.getByRole('status')).toHaveTextContent('Balance sheet data was unavailable; working capital defaults to $0.');
   expect(screen.getByRole('status')).toHaveTextContent('Cash flow statement data was unavailable; CapEx and FCF default to $0.');
   expect(screen.queryByRole('button', { name: 'Dismiss notification' })).not.toBeInTheDocument();
+
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  expect(screen.getByText('No valid valuation ranges are available for this company.')).toBeInTheDocument();
+  expect(screen.queryByRole('rowheader', { name: 'Dividend Discount Model' })).not.toBeInTheDocument();
 
   userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
   const nextInput = screen.getByRole('textbox', { name: 'Ticker symbol' });
