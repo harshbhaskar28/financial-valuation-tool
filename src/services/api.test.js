@@ -112,6 +112,25 @@ test.each([[[]], [null]])('keeps live income and balance sheet when cash flow is
   });
 });
 
+test.each([
+  ['balance-sheet', 404, 'Balance sheet data was unavailable; working capital defaults to $0.', { nwc: 0, capex: 4, fcf: 16 }],
+  ['cash-flow', 500, 'Cash flow statement data was unavailable; CapEx and FCF default to $0.', { nwc: 10, capex: 0, fcf: 0 }],
+  ['profile', 404, 'Company profile data was unavailable; market figures use illustrative defaults.', { nwc: 10, capex: 4, fcf: 16 }]
+])('keeps live income when %s returns HTTP %s', async (failedEndpoint, status, warning, expectedLatest) => {
+  const responses = { 'income-statement': income, 'balance-sheet': balance, 'cash-flow': cashFlow, profile };
+  global.fetch.mockImplementation(async (url) => {
+    const endpoint = new URL(url).pathname.split('/').at(-2);
+    return endpoint === failedEndpoint ? { ok: false, status } : mockResponse(responses[endpoint]);
+  });
+
+  const { data, isDemo, error, warnings } = await fetchCompanyFinancials('test');
+
+  expect(isDemo).toBe(false);
+  expect(error).toBeNull();
+  expect(data.financials.at(-1)).toMatchObject({ revenue: 120, ...expectedLatest });
+  expect(warnings).toEqual([warning]);
+});
+
 test('falls back to demo company data after a network error', async () => {
   global.fetch.mockRejectedValue(new Error('Network unavailable'));
 

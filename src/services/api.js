@@ -60,27 +60,29 @@ const getApiErrorMessage = (payload, fallback) => {
   return code ? `${code}: ${details || fallback}` : details || fallback;
 };
 
-const fetchTickerData = async (endpoint, symbol, { allowEmpty = false } = {}) => {
+const fetchTickerData = async (endpoint, symbol) => {
   const data = await requestJson(`${endpoint}/${encodeURIComponent(symbol)}`);
   if (!Array.isArray(data) || !data.length || !data[0]) {
-    if (allowEmpty) return [];
     throw new Error(`No ${endpoint} data found for ${symbol}`);
   }
   return data;
 };
+
+const fetchOptionalTickerData = (endpoint, symbol) => fetchTickerData(endpoint, symbol).catch(() => []);
 
 export const fetchCompanyFinancials = async (ticker) => {
   const symbol = normalizeTicker(ticker);
   try {
     const [incomeData, balanceData, cashFlowData, profileData] = await Promise.all([
       fetchTickerData('income-statement', symbol),
-      fetchTickerData('balance-sheet', symbol, { allowEmpty: true }),
-      fetchTickerData('cash-flow', symbol, { allowEmpty: true }),
-      fetchTickerData('profile', symbol)
+      fetchOptionalTickerData('balance-sheet', symbol),
+      fetchOptionalTickerData('cash-flow', symbol),
+      fetchOptionalTickerData('profile', symbol)
     ]);
     const warnings = [];
     if (!balanceData.length) warnings.push('Balance sheet data was unavailable; working capital defaults to $0.');
     if (!cashFlowData.length) warnings.push('Cash flow statement data was unavailable; CapEx and FCF default to $0.');
+    if (!profileData.length) warnings.push('Company profile data was unavailable; market figures use illustrative defaults.');
     const financials = incomeData.slice(0, 5).reverse().map((item, idx) => {
       const cf = cashFlowData[cashFlowData.length - 1 - idx] || {};
       const bs = balanceData[balanceData.length - 1 - idx] || {};
@@ -100,7 +102,7 @@ export const fetchCompanyFinancials = async (ticker) => {
       };
     });
 
-    const [profile] = profileData;
+    const [profile = {}] = profileData;
     const companyInfo = {
       ticker: symbol,
       name: profile.companyName || `${symbol} Corporation`,
