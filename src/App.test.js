@@ -345,13 +345,16 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   const period = {
     date: '2024-12-31', period: 'FY',
     incomeStatement: { revenue: 120e6, grossProfit: 60e6, operatingExpenses: 20e6, ebitda: 30e6, depreciationAndAmortization: 4e6 },
-    balanceSheet: { totalCurrentAssets: 15e6, totalCurrentLiabilities: 10e6 },
+    balanceSheet: {
+      totalCurrentAssets: 30e6, totalCurrentLiabilities: 14e6, totalDebt: 45e6,
+      cashAndCashEquivalents: 8e6, shortTermInvestments: 2e6, shortTermDebt: 6e6
+    },
     cashFlow: { capitalExpenditure: 4e6, freeCashFlow: 15e6 }
   };
   const respond = (data) => Promise.resolve({ ok: true, json: async () => data });
   global.fetch.mockImplementation((url, request) => {
     if (url.endsWith('/company/FIRST')) return respond({
-      profile: { name: 'First Co' }, quote: { price: 25, sharesOutstanding: 10e6, marketCap: 250e6 },
+      profile: { name: 'First Co' }, quote: { price: 25, currency: 'USD', sharesOutstanding: 10e6, marketCap: 250e6 },
       financials: { source: 'sec', currency: 'USD', annual: [period], quarterly: [], ltm: null }
     });
     if (url.endsWith('/company/NEXT')) return respond({
@@ -380,6 +383,9 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   expect(await screen.findByText('FY 2024 Revenue')).toBeInTheDocument();
 
   userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  expect(screen.getByRole('spinbutton', { name: 'Total Debt' })).toHaveValue(45);
+  expect(screen.getByRole('spinbutton', { name: 'Cash & Equivalents' })).toHaveValue(8);
+  expect(screen.getByRole('spinbutton', { name: 'Operating NWC / Revenue (%) 2025' })).toHaveValue(10);
   userEvent.click(screen.getByRole('button', { name: 'Financials' }));
   expect(screen.getByText('First Co memo.')).toBeInTheDocument();
   expect(screen.getByText('First Co answer.')).toBeInTheDocument();
@@ -397,4 +403,36 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   expect(screen.queryByText('First Co answer.')).not.toBeInTheDocument();
   userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
   expect(await screen.findByRole('rowheader', { name: /Next Co.*Target/ })).toBeInTheDocument();
+});
+
+test('does not present DCF or target trading multiples in mismatched currencies', async () => {
+  const period = {
+    date: '2024-12-31', period: 'FY',
+    incomeStatement: { revenue: 120e6, grossProfit: 60e6, operatingExpenses: 20e6, ebitda: 30e6, depreciationAndAmortization: 4e6 },
+    balanceSheet: { totalCurrentAssets: 15e6, totalCurrentLiabilities: 10e6 },
+    cashFlow: { capitalExpenditure: 4e6 }
+  };
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+    profile: { name: 'Dual Currency Co' },
+    quote: { price: 25, currency: 'USD', sharesOutstanding: 10e6, marketCap: 250e6 },
+    financials: { currency: 'EUR', annual: [period], quarterly: [], ltm: null }
+  }) });
+
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'dual{enter}');
+  await screen.findByText('Dual Currency Co (DUAL)');
+  expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+  expect(global.fetch).toHaveBeenCalledTimes(1);
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  expect(screen.getByText(/reporting currency \(EUR\) differs from the quote currency \(USD\)/)).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'DCF Assumptions' })).not.toBeInTheDocument();
+
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  await screen.findByText('Target trading multiples and implied valuation are unavailable because the reporting and quote currencies differ.');
+  const row = within(screen.getByRole('row', { name: /Dual Currency Co.*Target/ }));
+  expect(row.getByRole('cell', { name: '$250' })).toBeInTheDocument();
+  expect(row.getByRole('cell', { name: 'EUR 120' })).toBeInTheDocument();
+  expect(row.getAllByRole('cell').slice(5, 10).map((cell) => cell.textContent)).toEqual(Array(5).fill('—'));
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  expect(screen.getByText(/Football Field is unavailable because the reporting currency differs/)).toBeInTheDocument();
 });

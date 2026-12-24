@@ -1,3 +1,5 @@
+import { hasCurrencyMismatch } from '../formatters';
+
 export const MULTIPLE_LABELS = {
   evRevenue: 'EV/Rev',
   evEbitda: 'EV/EBITDA',
@@ -40,7 +42,8 @@ export const calculateTargetCompsRow = (companyData) => {
   const latest = financials[financials.length - 1] || {};
   const prior = financials[financials.length - 2] || {};
   const netDebt = calculateNetDebt(companyData);
-  const enterpriseValue = netDebt === null && Number.isFinite(companyData.enterpriseValue)
+  const currencyMismatch = hasCurrencyMismatch(companyData);
+  const enterpriseValue = currencyMismatch ? null : netDebt === null && Number.isFinite(companyData.enterpriseValue)
     ? companyData.enterpriseValue : calculateEnterpriseValue({ marketCap, totalDebt: netDebt });
   const { revenue, ebitda, fcf } = latest;
   const ebit = latest.ebit ?? companyData.ebit;
@@ -53,8 +56,8 @@ export const calculateTargetCompsRow = (companyData) => {
     evRevenue: ratio(enterpriseValue, revenue),
     evEbitda: ratio(enterpriseValue, ebitda),
     evEbit: ratio(enterpriseValue, ebit),
-    pe: ratio(marketCap, netIncome),
-    pFcf: ratio(marketCap, fcf)
+    pe: currencyMismatch ? null : ratio(marketCap, netIncome),
+    pFcf: currencyMismatch ? null : ratio(marketCap, fcf)
   };
 };
 

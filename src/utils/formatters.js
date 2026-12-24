@@ -40,3 +40,6 @@ export const formatNullablePercent = (value, decimals = 1) =>
 
 export const formatMultiple = (value, decimals = 2) =>
   Number.isFinite(value) ? `${formatSignedNumber(value, decimals)}×` : '—';
+
+export const hasCurrencyMismatch = (company) =>
+  Boolean(company?.currency && company.quoteCurrency && company.currency !== company.quoteCurrency);

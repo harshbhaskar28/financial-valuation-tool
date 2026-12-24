@@ -182,6 +182,7 @@ test('uses the unified endpoint, converts units without filling gaps, and retain
   expect(warnings).toEqual(['Missing statements: balanceSheet']);
   expect(data).toMatchObject({
     ticker: 'TEST', name: 'Unified Co', currentPrice: 25, sharesOutstanding: 20, marketCap: 500,
+    currency: 'EUR', quoteCurrency: 'EUR',
     financials: [{ year: 2023, grossProfit: null, capex: 0 }, { year: 2024, revenue: 120, nwc: null }],
     statements: {
       source: 'sec', currency: 'EUR', missingStatements: ['balanceSheet'],

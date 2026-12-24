@@ -10,6 +10,7 @@ import CompanySearchTab from './components/search/CompanySearchTab';
 import ValuationSummaryTab from './components/valuation/ValuationSummaryTab';
 import { fetchAIAssumptions, fetchCompanyFinancials, fetchComparableCompany } from './services/api';
 import { exportValuationCsv } from './utils/export/csvExport';
+import { hasCurrencyMismatch } from './utils/formatters';
 import { calculateDCF, DEFAULT_DCF_ASSUMPTIONS, generateSensitivityGrid } from './utils/valuation/dcf';
 
 const RECENT_TICKERS_KEY = 'valuation.recentTickers';
@@ -201,7 +202,11 @@ export default function App() {
             />
           )}
           {activeTab === 'dcf' && companyData && !dcfAvailable && (
-            <AlertBanner type="info">Annual financials, share count, and a share price are required for this DCF view.</AlertBanner>
+            <AlertBanner type="info">
+              {hasCurrencyMismatch(companyData)
+                ? `DCF is unavailable because the reporting currency (${companyData.currency}) differs from the quote currency (${companyData.quoteCurrency}).`
+                : 'Annual financials, share count, and a share price are required for this DCF view.'}
+            </AlertBanner>
           )}
           {activeTab === 'comps' && companyData && (
             <CompsTab
@@ -214,7 +219,9 @@ export default function App() {
               onRemoveComparable={(symbol) => setComps((previous) => previous.filter((item) => item.ticker !== symbol))}
             />
           )}
-          {activeTab === 'valuation' && companyData && (
+          {activeTab === 'valuation' && companyData && (hasCurrencyMismatch(companyData) ? (
+            <AlertBanner type="info">Football Field is unavailable because the reporting currency differs from the quote currency.</AlertBanner>
+          ) : (
             <ValuationSummaryTab
               key={companyData.ticker}
               companyData={companyData}
@@ -223,7 +230,7 @@ export default function App() {
               historicalBands={historicalBands}
               onHistoricalBandsChange={setHistoricalBands}
             />
-          )}
+          ))}
         </main>
       </div>
     </div>
@@ -232,6 +239,6 @@ export default function App() {
 
 function canModelDcf(company) {
   const latest = company?.financials[company.financials.length - 1];
-  return latest?.revenue > 0 && company.sharesOutstanding > 0 && company.currentPrice > 0 &&
+  return latest?.revenue > 0 && company.sharesOutstanding > 0 && company.currentPrice > 0 && !hasCurrencyMismatch(company) &&
     [latest.grossProfit, latest.opex, latest.ebitda, latest.capex, latest.nwc, latest.depAmort].every(Number.isFinite);
 }

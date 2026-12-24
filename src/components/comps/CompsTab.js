@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CartesianGrid, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from 'recharts';
 import { fetchSuggestedPeers } from '../../services/api';
-import { formatCurrency, formatNumber, formatPercent } from '../../utils/formatters';
+import { formatCurrency, formatNumber, formatPercent, formatSignedCurrency, hasCurrencyMismatch } from '../../utils/formatters';
 import { calculateCompsSummary, calculateImpliedValuations, calculateTargetCompsRow, MULTIPLE_LABELS, priceUpside } from '../../utils/valuation/comps';
 
 const percentage = (value) => Number.isFinite(value) ? formatPercent(value) : '—';
@@ -11,7 +11,7 @@ const MULTIPLES = Object.entries(MULTIPLE_LABELS);
 const SUMMARY_ROWS = [['p25', '25th Percentile'], ['median', 'Median'], ['mean', 'Mean'], ['p75', '75th Percentile']];
 const PERCENT_METRICS = { revenueGrowth: 'Revenue growth', ebitdaMargin: 'EBITDA margin' };
 const COLUMNS = [
-  ['marketCap', 'Mkt Cap ($M)', amount], ['enterpriseValue', 'EV ($M)', amount], ['revenue', 'Revenue ($M)', amount],
+  ['marketCap', 'Mkt Cap (M)', amount], ['enterpriseValue', 'EV (M)', amount], ['revenue', 'Revenue (M)', amount],
   ['revenueGrowth', 'Rev Growth', percentage], ['ebitdaMargin', 'EBITDA Margin', percentage],
   ...MULTIPLES.map(([id, label]) => [id, label, multiple])
 ];
@@ -78,13 +78,20 @@ export default function CompsTab({ companyData, comps, compTicker, loading, onTi
   const availablePeers = (currentSuggestions?.peers || []).filter(({ symbol }) =>
     symbol !== ticker && !comps.some((comp) => comp.ticker === symbol));
   const target = calculateTargetCompsRow(companyData);
+  const currencyMismatch = hasCurrencyMismatch(companyData);
   const summary = calculateCompsSummary(comps);
-  const implied = calculateImpliedValuations(companyData, summary);
+  const implied = currencyMismatch ? null : calculateImpliedValuations(companyData, summary);
+  const targetCurrencies = {
+    marketCap: companyData.quoteCurrency,
+    enterpriseValue: companyData.quoteCurrency,
+    revenue: companyData.currency
+  };
 
   const submit = async (event) => {
     event.preventDefault();
     if (await onAddComparables([compTicker])) onTickerChange('');
   };
+
 
   return (
     <div className="space-y-6">
@@ -149,7 +156,9 @@ export default function CompsTab({ companyData, comps, compTicker, loading, onTi
                   </th>
                   {COLUMNS.map(([id, , format]) => (
                     <td key={id} className="text-right p-3">
-                      {format(row[id])}{id === 'enterpriseValue' && row.evEstimated && Number.isFinite(row[id]) ? ' *' : ''}
+                      {index === 0 && id in targetCurrencies ? formatSignedCurrency(row[id], 0, targetCurrencies[id] ?? 'USD')
+                        : index === 0 && currencyMismatch && id in MULTIPLE_LABELS ? '—' : format(row[id])}
+                      {id === 'enterpriseValue' && row.evEstimated && Number.isFinite(row[id]) ? ' *' : ''}
                     </td>
                   ))}
                   <td className="text-right p-3">{index === 0 ? '—' : (
@@ -173,7 +182,10 @@ export default function CompsTab({ companyData, comps, compTicker, loading, onTi
         </p>
       </section>
 
-      {comps.length > 0 && (
+      {currencyMismatch && (
+        <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">Target trading multiples and implied valuation are unavailable because the reporting and quote currencies differ.</p>
+      )}
+      {comps.length > 0 && implied && (
         <section className="bg-white rounded-xl shadow-md p-6 border border-gray-200">
           <h3 className="font-semibold mb-2">Implied Valuation from Comps</h3>
           <p className="text-sm text-gray-600 mb-4">Peer multiples applied to the target, in dollars per share and upside/downside versus its current price.

@@ -63,6 +63,8 @@ export const buildDemoCompanyData = (ticker) => {
   const statements = buildDemoStatements(data.financials);
   return {
     ...data,
+    currency: statements.currency,
+    quoteCurrency: statements.currency,
     ...latestBalanceSheetInputs(statements),
     financials: data.financials.map((row, index) => ({ ...row, ...balanceSheetInputs(statements.annual[index]) })),
     statements
@@ -162,6 +164,7 @@ const fetchUnifiedCompany = async (symbol) => {
       ...latestBalanceSheetInputs(statements),
       financials,
       statements,
+      currency: statements.currency,
       currentPrice: price,
       quoteCurrency: quote.currency ?? null,
       sharesOutstanding: toMillions(quote.sharesOutstanding) ?? (marketCap !== null && price > 0 ? marketCap / price : null),
@@ -207,6 +210,7 @@ const fetchLegacyCompany = async (symbol) => {
       ...balance,
       financials,
       statements,
+      currency: statements.currency,
       quoteCurrency: profile.currency,
       currentPrice,
       sharesOutstanding: inMillions(profile.sharesOutstanding) ?? (marketCap !== null && currentPrice > 0 ? marketCap / currentPrice : null),
