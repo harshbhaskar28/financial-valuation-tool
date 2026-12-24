@@ -46,6 +46,12 @@ test('omits optional demo, comps, and commentary sections by default', () => {
   expect(pdf).not.toContain('AI-Generated Commentary');
 });
 
+test('still exports when an AI insights request returned null', () => {
+  const pdf = buildValuationPdf({ ...params, aiInsight: null }).output();
+  expect(pdf).toMatch(/^%PDF-/);
+  expect(pdf).not.toContain('AI-Generated Commentary');
+});
+
 test('keeps the report usable without a DCF and with an unavailable peer multiple', () => {
   const pdf = buildValuationPdf({
     ...params, dcfResults: null, comps: [{ ...buildDemoCompData('PEER'), ebitda: 0 }]

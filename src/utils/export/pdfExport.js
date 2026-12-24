@@ -172,9 +172,10 @@ export function buildValuationPdf({ companyData, dcfAssumptions, dcfResults, sen
     }
   }
 
-  if (aiInsight.trim()) {
+  const commentary = typeof aiInsight === 'string' ? aiInsight.trim() : '';
+  if (commentary) {
     section('AI-Generated Commentary');
-    paragraph(aiInsight.trim());
+    paragraph(commentary);
   }
 
   addFooters(doc, companyData, isDemoData);
