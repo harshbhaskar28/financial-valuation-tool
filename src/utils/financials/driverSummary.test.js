@@ -16,11 +16,14 @@ const period = (date, revenue, nwc, kind = 'FY') => ({
 test('limits displayed history and computes annual YoY margins, NWC and cash flow from normalized statements', () => {
   const annual = [2020, 2021, 2022, 2023, 2024].map((year, index) =>
     period(`${year}-12-31`, 60 + index * 20, index ** 2));
-  const { columns, latest, yoy } = buildPnlFcfSummary(annual);
+  const { columns, latest, yoy, cagr } = buildPnlFcfSummary(annual);
   expect(columns.map(({ period }) => period.date)).toEqual(['2021-12-31', '2022-12-31', '2023-12-31', '2024-12-31']);
   expect(latest).toMatchObject({ grossProfit: 80, ebitda: 15, da: 5, capex: 5, fcf: 30, changeInNwc: 7, fcfConversion: 200 });
   expect(yoy).toMatchObject({ grossMargin: 714, changeInNwc: 2 });
   expect(yoy.revenue).toBeCloseTo(100 / 6);
+  expect(cagr.revenue).toBeCloseTo(((140 / 80) ** (1 / 3) - 1) * 100, 1);
+  expect(cagr.fcf).toBeCloseTo((2 ** (1 / 3) - 1) * 100, 1);
+  expect(cagr).toMatchObject({ ebitda: 0, grossMargin: null, fcfConversion: null, operatingNwc: null, changeInNwc: null });
 });
 
 test('uses previous quarter for the NWC movement but same quarter last year for YoY', () => {
@@ -55,19 +58,29 @@ test('uses the year-ago quarterly balance sheet for LTM NWC even without compara
 
 test('does not turn missing statements, non-comparable periods or unusable bases into zeroes', () => {
   const only = { ...period('2024-12-31', 100, 12), missingStatements: ['cashFlow', 'balanceSheet'] };
-  const { latest, prior, yoy } = buildPnlFcfSummary([only]);
+  const { latest, prior, yoy, cagr } = buildPnlFcfSummary([only]);
   expect(latest).toMatchObject({ da: null, ebitda: null, capex: null, fcf: null, changeInNwc: null });
   expect(prior).toBeNull();
   expect(yoy.revenue).toBeNull();
-  expect(buildPnlFcfSummary([])).toEqual({ columns: [], latest: null, prior: null, yoy: {} });
+  expect(cagr.revenue).toBeNull();
+  expect(buildPnlFcfSummary([])).toEqual({ columns: [], latest: null, prior: null, yoy: {}, cagr: {} });
+});
+
+test('does not annualize zero, negative or missing endpoints', () => {
+  const annual = [period('2023-12-31', 60, 12), period('2024-12-31', 0, 15)];
+  expect(buildPnlFcfSummary(annual).cagr).toMatchObject({ revenue: null, grossProfit: null, fcf: null, da: 0 });
 });
 
 test('fallback explains observed data, attributes it and refrains from inventing causes', () => {
   const annual = [period('2023-12-31', 80, 10), period('2024-12-31', 100, 15)];
   const fallback = buildFallbackDriverCommentary({ statements: { annual, quarterly: [], currency: 'USD' } }, annual);
   expect(fallback.headline).toContain('Revenue +25.0% YoY');
+  expect(Object.values(fallback.categories).map(({ calloutNumber }) => calloutNumber)).toEqual([1, 2, 3, 4]);
+  expect(fallback.categories.revenue.summary).toContain('+25.0% CAGR');
   expect(fallback.categories.workingCapital.bullets.map(({ text }) => text).join(' ')).toContain('Receivables: $10.0M → $15.0M');
   expect(fallback.categories.workingCapital.impact).toBe('negative');
+  expect(fallback.categories.workingCapital.summary).toContain('cash use of $5.0M');
+  expect(fallback.categories.costAndMargin.summary).toMatch(/Gross margin expanded 1,500 bps.*EBITDA margin compressed 375 bps.*operating leverage/);
   expect(fallback.categories.costAndMargin.bullets).toContainEqual({
     text: 'R&D / revenue: 10.0% (-250 bps YoY).', sourceType: 'financials', sourceLabel: 'Reported Financials'
   });
@@ -82,6 +95,7 @@ test('keeps primary and analyst citations, rejects unsafe links and falls back o
   ] } } };
   const result = normalizeDriverCommentary(payload, fallback);
   expect(result.source).toBe('backend');
+  expect(result.categories.revenue.calloutNumber).toBe(1);
   expect(result.categories.revenue.bullets).toEqual([
     { text: 'Management cited product mix.', sourceType: '10-K', sourceLabel: 'FY24 filing', url: 'https://www.sec.gov/filing' },
     { text: 'Analysts highlighted pricing.', sourceType: 'Equity Research', sourceLabel: 'Broker note' }

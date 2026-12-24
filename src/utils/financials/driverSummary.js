@@ -1,7 +1,7 @@
 import { balanceSheetInputs } from '../../services/statements';
 import { periodLabel, priorLtm, yearEarlier } from '../../components/financials/periods';
 import { formatNullablePercent, formatSignedCurrency } from '../formatters';
-import { computeCommonSize, computeYoYGrowth } from './ratios';
+import { computeCagr, computeCommonSize, computeYoYGrowth } from './ratios';
 
 export const DRIVER_CATEGORIES = {
   revenue: 'Revenue',
@@ -9,6 +9,7 @@ export const DRIVER_CATEGORIES = {
   workingCapital: 'Working Capital',
   capexAndFcf: 'CapEx & FCF'
 };
+export const DRIVER_CALLOUTS = { revenue: 1, costAndMargin: 2, workingCapital: 3, capexAndFcf: 4 };
 
 const difference = (current, prior) =>
   Number.isFinite(current) && Number.isFinite(prior) ? current - prior : null;
@@ -76,13 +77,25 @@ export function buildPnlFcfSummary(periods = [], statements = {
   const latest = columns[columns.length - 1] ?? null;
   const comparison = latest && comparablePeriod(latest.period, statements);
   const prior = comparison ? periodMetrics(comparison, statements) : null;
-  const yoy = Object.fromEntries(Object.keys(latest ?? {}).filter((key) => key !== 'period').map((key) => [
+  const keys = Object.keys(latest ?? {}).filter((key) => key !== 'period');
+  const yoy = Object.fromEntries(keys.map((key) => [
     key,
     key in ratioFields || key === 'fcfConversion' ? bps(latest[key], prior?.[key])
       : key === 'changeInNwc' ? difference(latest[key], prior?.[key])
       : computeYoYGrowth(latest[key], prior?.[key])
   ]));
-  return { columns, latest, prior, yoy };
+  const first = columns[0];
+  const startDate = first?.period.date;
+  const endDate = latest?.period.date;
+  const years = startDate?.slice(5) === endDate?.slice(5)
+    ? Number(endDate?.slice(0, 4)) - Number(startDate?.slice(0, 4))
+    : (Date.parse(endDate) - Date.parse(startDate)) / (365.25 * 86_400_000);
+  const cagr = Object.fromEntries(keys.map((key) => [
+    key,
+    !(key in ratioFields) && !['fcfConversion', 'changeInNwc', 'operatingNwc'].includes(key) && latest[key] > 0
+      ? computeCagr(first[key], latest[key], years) : null
+  ]));
+  return { columns, latest, prior, yoy, cagr };
 }
 
 const signed = (value) => value > 0 ? '+' : '';
@@ -91,7 +104,7 @@ const growthLabel = (value) => `${signed(value)}${formatNullablePercent(value)}`
 const impactFor = (value) => value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral';
 
 export function buildFallbackDriverCommentary(company, periods) {
-  const { latest, prior, yoy } = buildPnlFcfSummary(periods, company.statements);
+  const { latest, prior, yoy, cagr } = buildPnlFcfSummary(periods, company.statements);
   const demo = company.statements?.source === 'demo';
   const attribution = { sourceType: 'financials', sourceLabel: demo ? 'Illustrative Demo Data' : 'Reported Financials' };
   const amount = (value) => `${formatSignedCurrency(value, 1, company.statements?.currency ?? null)}M`;
@@ -104,8 +117,18 @@ export function buildFallbackDriverCommentary(company, periods) {
     return change === null ? null : `${name}: ${amount(prior[key])} → ${amount(latest[key])} (${signed(change)}${amount(change)} YoY).`;
   };
   const nwc = latest?.changeInNwc;
+  const trajectory = (key, name) => Number.isFinite(cagr[key])
+    ? `${name} posted a ${growthLabel(cagr[key])} CAGR across the periods shown.` : null;
+  const revenueSummary = [trajectory('revenue', 'Revenue'), Number.isFinite(yoy.revenue)
+    ? `Latest revenue was ${yoy.revenue > 0 ? 'up' : yoy.revenue < 0 ? 'down' : 'flat'}${yoy.revenue ? ` ${formatNullablePercent(Math.abs(yoy.revenue))}` : ''} YoY.` : null]
+    .filter(Boolean).join(' ');
+  const marginMove = (key, name) => !Number.isFinite(yoy[key]) ? null : yoy[key] === 0 ? `${name} was flat YoY.`
+    : `${name} ${yoy[key] > 0 ? 'expanded' : 'compressed'} ${Math.abs(yoy[key]).toLocaleString('en-US')} bps YoY.`;
+  const opexMove = !Number.isFinite(yoy.opexIntensity) ? null : yoy.opexIntensity < 0
+    ? 'Lower OpEx intensity indicates operating leverage.'
+    : yoy.opexIntensity > 0 ? 'Higher OpEx intensity points to expense pressure.' : 'OpEx intensity was flat YoY.';
   const category = (key, metricBadge, impact, summary, bullets) => ({
-    title: DRIVER_CATEGORIES[key], metricBadge, impact, summary,
+    title: DRIVER_CATEGORIES[key], calloutNumber: DRIVER_CALLOUTS[key], metricBadge, impact, summary,
     bullets: bullets.filter(Boolean).map((text) => ({ text, ...attribution }))
   });
 
@@ -115,21 +138,24 @@ export function buildFallbackDriverCommentary(company, periods) {
       ? `${periodLabel(latest.period)}${prior ? ` vs. ${periodLabel(prior.period)}` : ' · No comparable prior-year period'}${Number.isFinite(yoy.revenue) ? ` · Revenue ${growthLabel(yoy.revenue)} YoY` : ''}${Number.isFinite(yoy.fcf) ? ` · FCF ${growthLabel(yoy.fcf)} YoY` : ''}`
       : 'No financial statements are available.',
     categories: {
-      revenue: category('revenue', growthLabel(yoy.revenue), impactFor(yoy.revenue),
-        'Reported revenue movement. The statements alone do not establish price, volume or mix drivers.',
+      revenue: category('revenue', growthLabel(yoy.revenue ?? cagr.revenue), impactFor(yoy.revenue ?? cagr.revenue),
+        revenueSummary,
         [growth('revenue', 'Revenue') ?? (Number.isFinite(latest?.revenue) ? `Revenue: ${amount(latest.revenue)}.` : null)]),
       costAndMargin: category('costAndMargin', formatBps(yoy.ebitdaMargin), impactFor(yoy.ebitdaMargin),
-        'Expense as a share of sales shows where spending grew faster or slower than revenue.',
+        [marginMove('grossMargin', 'Gross margin'), marginMove('ebitdaMargin', 'EBITDA margin'), opexMove].filter(Boolean).join(' '),
         [growth('costOfRevenue', 'Cost of revenue'), ratio('grossMargin', 'Gross margin'),
           ratio('rdIntensity', 'R&D / revenue'), ratio('sgaIntensity', 'SG&A / revenue'),
           ratio('opexIntensity', 'Operating expenses / revenue'), ratio('ebitdaMargin', 'EBITDA margin')]),
       workingCapital: category('workingCapital', Number.isFinite(nwc) ? amount(nwc) : '—', impactFor(-nwc),
-        'A rise in operating NWC is an implied use of cash; balance-sheet movements are not the reported cash-flow adjustment.',
+        !Number.isFinite(nwc) ? '' : nwc === 0 ? 'Operating NWC was neutral for cash flow.'
+          : `The balance-sheet movement implies a cash ${nwc > 0 ? 'use' : 'source'} of ${amount(Math.abs(nwc))}; it is not the reported cash-flow adjustment.`,
         [Number.isFinite(nwc) ? `Operating NWC ${nwc === 0 ? 'was unchanged' : `${nwc > 0 ? 'rose' : 'fell'} by ${amount(Math.abs(nwc))}`} over the period.` : null,
           balanceChange('accountsReceivable', 'Receivables'), balanceChange('inventory', 'Inventory'),
           balanceChange('accountsPayable', 'Payables')]),
-      capexAndFcf: category('capexAndFcf', growthLabel(yoy.fcf), impactFor(yoy.fcf),
-        'Cash flow from operations and capital investment provide context for FCF and conversion.',
+      capexAndFcf: category('capexAndFcf', growthLabel(yoy.fcf ?? cagr.fcf), impactFor(yoy.fcf ?? cagr.fcf),
+        [trajectory('fcf', 'FCF'), Number.isFinite(latest?.capexIntensity) && Number.isFinite(latest?.fcfConversion)
+          ? `CapEx absorbed ${formatNullablePercent(latest.capexIntensity)} of sales; FCF was ${formatNullablePercent(latest.fcfConversion)} of EBITDA.`
+          : null].filter(Boolean).join(' '),
         [growth('operatingCashFlow', 'Operating cash flow'), ratio('capexIntensity', 'CapEx / revenue'),
           growth('fcf', 'FCF'), ratio('fcfConversion', 'FCF / EBITDA conversion')])
     },
@@ -178,6 +204,7 @@ export function normalizeDriverCommentary(payload, fallback) {
     hasBackend = true;
     categories[key] = {
       title: cleanText(category.title) || DRIVER_CATEGORIES[key],
+      calloutNumber: DRIVER_CALLOUTS[key],
       metricBadge: cleanText(category.metricBadge) || fallback.categories[key].metricBadge,
       impact: ['positive', 'negative', 'neutral'].includes(category.impact) ? category.impact : fallback.categories[key].impact,
       summary: cleanText(category.summary),

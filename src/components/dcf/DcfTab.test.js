@@ -10,9 +10,10 @@ const company = {
   financials: [{ year: 2024, revenue: 100, grossProfit: 60, ebitda: 30, capex: 5, nwc: 10, depAmort: 10 }]
 };
 
-function Model({ active, data = company }) {
+function Model({ active, data = company, aiAssumptionsStatus }) {
   const [assumptions, setAssumptions] = useState(DEFAULT_DCF_ASSUMPTIONS);
-  return <DcfTab active={active} companyData={data} dcfAssumptions={assumptions} onAssumptionsChange={setAssumptions} />;
+  return <DcfTab active={active} companyData={data} dcfAssumptions={assumptions} onAssumptionsChange={setAssumptions}
+    aiAssumptionsStatus={aiAssumptionsStatus} />;
 }
 
 test('preserves edited scenario inputs across scenario and tab changes', () => {
@@ -88,4 +89,28 @@ test('shows an empty state when financial history is unavailable', () => {
   render(<Model data={{ financials: [] }} />);
   expect(screen.getByRole('status')).toHaveTextContent('Financial history is required to build a DCF.');
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
+});
+
+test('ties the commentary to the active forecast, assumptions, and valuation', () => {
+  render(<Model />);
+  const approach = screen.getByRole('table', { name: 'Model Approach Summary' });
+  const commentary = screen.getByRole('region', { name: 'Numbered Forecast Commentary' });
+  const checks = screen.getByRole('region', { name: 'DCF Cross-Checks & Valuation Takeaway' });
+  expect(within(approach).getByText(/Base \(active\) · 50%/)).toBeInTheDocument();
+  expect(within(commentary).getAllByRole('heading')).toHaveLength(5);
+  expect(within(checks).getByText(/Base model-implied value per share/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Bull · 25%' }));
+  expect(within(approach).getByText(/Bull \(active\) · 25%/)).toBeInTheDocument();
+  expect(within(checks).getByText(/Bull model-implied value per share/)).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'WACC (%)' }), { target: { value: '2.5' } });
+  const perp = within(checks).getByRole('row', { name: /^Perpetuity Growth / });
+  within(perp).getAllByRole('cell').forEach((cell) => expect(cell).toHaveTextContent(/^—$/));
+});
+
+test('includes assumption provenance and sensitivity in the historical-baseline commentary', () => {
+  render(<Model data={{ ...company, currentPrice: 100 }} aiAssumptionsStatus={{ source: 'fallback' }} />);
+  const approach = screen.getByRole('table', { name: 'Model Approach Summary' });
+  const checks = screen.getByRole('region', { name: 'DCF Cross-Checks & Valuation Takeaway' });
+  expect(within(approach).getByText(/Historical-baseline heuristics/)).toBeInTheDocument();
+  expect(within(checks).getByText(/sensitive to WACC and terminal inputs/)).toBeInTheDocument();
 });
