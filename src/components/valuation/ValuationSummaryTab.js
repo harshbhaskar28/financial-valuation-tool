@@ -11,24 +11,16 @@ const dollars = (value, decimals = 2) =>
   Number.isFinite(value) ? `${value < 0 ? '−' : ''}${formatCurrency(value, decimals)}` : '—';
 const percentage = (value) => Number.isFinite(value) ? formatPercent(value) : '—';
 
-function calculateDcfBands(company, results, assumptions) {
-  if (!results) return null;
-  const { wacc, terminalGrowth, sharesOutstanding } = assumptions;
-  const netDebt = calculateNetDebt(company) ?? 0;
-  const price = (result, method) => {
-    const isExit = method === 'exitMultiple';
-    const enterpriseValue = isExit ? result?.evExitMultiple : result?.evPerpetuity;
-    return Number.isFinite(enterpriseValue) && sharesOutstanding > 0
-      ? (enterpriseValue - netDebt) / sharesOutstanding : null;
-  };
-  const scenarios = [wacc + 1, wacc - 1].map((rate) => ({
-    rate, results: rate > 0 ? calculateDCF(company, { ...assumptions, wacc: rate }) : null
-  }));
-  return Object.fromEntries(['exitMultiple', 'perpetuity'].map((method) => {
-    const mid = price(results, method);
-    if (!Number.isFinite(mid) || wacc <= 0 || (method === 'perpetuity' && !(wacc > terminalGrowth))) return [method, null];
-    const prices = scenarios.filter(({ rate }) => method !== 'perpetuity' || rate > terminalGrowth)
-      .map(({ results }) => price(results, method)).filter(Number.isFinite);
+function calculateDcfBands(company, results) {
+  const assumptions = results?.assumptions;
+  if (!Number.isFinite(assumptions?.wacc)) return null;
+  const scenarios = [-1, 1].map((offset) => calculateDCF(company, { ...assumptions, wacc: assumptions.wacc + offset }));
+  return Object.fromEntries(Object.entries({
+    exitMultiple: 'npvPerShareExitMultiple', perpetuity: 'npvPerSharePerpetuity'
+  }).map(([method, key]) => {
+    const mid = results[key];
+    if (!Number.isFinite(mid)) return [method, null];
+    const prices = scenarios.map((scenario) => scenario?.[key]).filter(Number.isFinite);
     return [method, { low: Math.min(mid, ...prices), mid, high: Math.max(mid, ...prices) }];
   }));
 }
@@ -66,15 +58,20 @@ function HistoricalBands({ company, defaults, values, onChange, valuations }) {
   );
 }
 
-export default function ValuationSummaryTab({ companyData, dcfResults, dcfAssumptions, comps, historicalBands, onHistoricalBandsChange }) {
+export default function ValuationSummaryTab({ companyData, dcfAssumptions, comps, historicalBands, onHistoricalBandsChange }) {
   const bandOverrides = Object.fromEntries(Object.entries(historicalBands).map(([method, values]) => [
     method, Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) => [key, Number(value)]))
   ]));
   const defaults = calculateHistoricalMultiplesValuation(companyData);
   const historicalMultiples = calculateHistoricalMultiplesValuation(companyData, bandOverrides);
-  const epv = calculateEPV(companyData, { wacc: dcfAssumptions.wacc, taxRate: dcfAssumptions.taxRate });
+  const dcfResults = calculateDCF(companyData, dcfAssumptions);
+  const firstYearTax = dcfResults?.assumptions.taxRate[0];
+  const epv = calculateEPV(companyData, {
+    wacc: dcfResults?.assumptions.wacc,
+    taxRate: Number.isFinite(firstYearTax) ? firstYearTax / 100 : undefined
+  });
   const ddm = calculateDDM(companyData);
-  const dcfBands = calculateDcfBands(companyData, dcfResults, dcfAssumptions);
+  const dcfBands = calculateDcfBands(companyData, dcfResults);
   const compsImplied = calculateImpliedValuations(companyData, calculateCompsSummary(comps));
   const data = buildFootballFieldData({ companyData, dcfResults: dcfBands, compsImplied, historicalMultiples, epv, ddm });
 
@@ -123,7 +120,7 @@ export default function ValuationSummaryTab({ companyData, dcfResults, dcfAssump
           <HistoricalBands company={companyData} defaults={defaults} values={historicalBands} onChange={onHistoricalBandsChange} valuations={historicalMultiples} />
           <div className="rounded-lg border border-gray-200 p-4">
             <h4 className="font-semibold">Earnings Power Value</h4>
-            <p className="text-sm text-gray-600 my-2">Capitalizes average reported EBIT after tax at the DCF WACC, with no growth.</p>
+            <p className="text-sm text-gray-600 my-2">Capitalizes average reported EBIT using the DCF’s first-year tax rate and WACC, with no growth.</p>
             {epv ? <dl className="space-y-1 text-sm tabular-nums">
               {[
                 ['Normalized EBIT ($M)', dollars(epv.normalizedEBIT, 1)], ['Tax rate', percentage(epv.taxRate * 100)],

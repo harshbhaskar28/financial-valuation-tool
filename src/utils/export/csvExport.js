@@ -1,3 +1,5 @@
+const formatDcfValue = (value, precision = 1) => Number.isFinite(value) ? value.toFixed(precision) : 'N/A';
+
 export const exportValuationCsv = (companyData, dcfResults) => {
   if (!companyData || !dcfResults) return;
 
@@ -14,20 +16,20 @@ export const exportValuationCsv = (companyData, dcfResults) => {
   csv += '\nDCF PROJECTIONS\n';
   csv += 'Year,Projected FCF,Present Value\n';
   dcfResults.projections.forEach(p => {
-    csv += `${p.year},${p.fcf.toFixed(1)},${p.pv.toFixed(1)}\n`;
+    csv += `${p.year},${formatDcfValue(p.fcf)},${formatDcfValue(p.pv)}\n`;
   });
 
   // Valuation Summary
   csv += '\nVALUATION SUMMARY\n';
-  csv += `PV of Forecast Cash Flows,${dcfResults.pvForecast.toFixed(1)}\n`;
-  csv += `Terminal Value (Exit Multiple),${dcfResults.tvExitMultiple.toFixed(1)}\n`;
-  csv += `PV of Terminal Value (Exit Multiple),${dcfResults.pvTVExitMultiple.toFixed(1)}\n`;
-  csv += `Enterprise Value (Exit Multiple),${dcfResults.evExitMultiple.toFixed(1)}\n`;
-  csv += `NPV per Share (Exit Multiple),${dcfResults.npvPerShareExitMultiple?.toFixed(2) ?? ''}\n`;
-  csv += `\nTerminal Value (Perpetuity),${dcfResults.tvPerpetuity.toFixed(1)}\n`;
-  csv += `PV of Terminal Value (Perpetuity),${dcfResults.pvTVPerpetuity.toFixed(1)}\n`;
-  csv += `Enterprise Value (Perpetuity),${dcfResults.evPerpetuity.toFixed(1)}\n`;
-  csv += `NPV per Share (Perpetuity),${dcfResults.npvPerSharePerpetuity?.toFixed(2) ?? ''}\n`;
+  csv += `PV of Forecast Cash Flows,${formatDcfValue(dcfResults.pvForecast)}\n`;
+  csv += `Terminal Value (Exit Multiple),${formatDcfValue(dcfResults.tvExitMultiple)}\n`;
+  csv += `PV of Terminal Value (Exit Multiple),${formatDcfValue(dcfResults.pvTVExitMultiple)}\n`;
+  csv += `Enterprise Value (Exit Multiple),${formatDcfValue(dcfResults.evExitMultiple)}\n`;
+  csv += `NPV per Share (Exit Multiple),${formatDcfValue(dcfResults.npvPerShareExitMultiple, 2)}\n`;
+  csv += `\nTerminal Value (Perpetuity),${formatDcfValue(dcfResults.tvPerpetuity)}\n`;
+  csv += `PV of Terminal Value (Perpetuity),${formatDcfValue(dcfResults.pvTVPerpetuity)}\n`;
+  csv += `Enterprise Value (Perpetuity),${formatDcfValue(dcfResults.evPerpetuity)}\n`;
+  csv += `NPV per Share (Perpetuity),${formatDcfValue(dcfResults.npvPerSharePerpetuity, 2)}\n`;
 
   // Create download
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

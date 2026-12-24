@@ -1,7 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { API_BASE_URL } from './services/api';
+import { API_BASE_URL, buildDemoCompanyData } from './services/api';
+import { formatCurrency } from './utils/formatters';
+import { calculateDCF } from './utils/valuation/dcf';
 
 jest.mock('recharts', () => ({ ResponsiveContainer: () => null }));
 
@@ -152,6 +154,35 @@ test('clears peer rows and the pending comparable ticker when the target changes
   expect(screen.getByPlaceholderText(/enter comp ticker/i)).toHaveValue('');
   userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
   expect(screen.queryByRole('rowheader', { name: 'Comps (EV/EBITDA)' })).not.toBeInTheDocument();
+});
+
+test('uses equity-bridged DCF prices for the football field, including edited bridge inputs and WACC ranges', async () => {
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
+  await screen.findByText('Demo Data:');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeEnabled());
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Cash & Equivalents' }), { target: { value: '1600' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Preferred Stock' }), { target: { value: '25' } });
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+
+  const company = buildDemoCompanyData('AAPL');
+  const models = [11, 10, 9].map((wacc) => calculateDCF(company, {
+    ...validAssumptions, wacc, cashAndEquivalents: 1600, preferredStock: 25
+  }));
+  for (const [label, key] of [
+    ['Exit Multiple', 'npvPerShareExitMultiple'], ['Perpetuity Growth', 'npvPerSharePerpetuity']
+  ]) {
+    const row = screen.getByRole('row', { name: (name) => name.startsWith(`DCF (${label})`) });
+    const cells = within(row).getAllByRole('cell');
+    models.forEach((model, index) => expect(cells[index]).toHaveTextContent(formatCurrency(model[key], 2)));
+  }
+
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Shares Outstanding (millions)' }), { target: { value: '0' } });
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  expect(screen.queryByRole('rowheader', { name: /^DCF/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('rowheader', { name: '52-Week Range' })).toBeInTheDocument();
 });
 
 test('loads live data and reports unavailable AI without substituting fake analysis', async () => {
