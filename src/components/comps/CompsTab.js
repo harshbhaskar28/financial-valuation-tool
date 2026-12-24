@@ -124,10 +124,10 @@ export default function CompsTab({ companyData, comps, compTicker, loading, onTi
             </div>
           )}
         </div>
-        <form onSubmit={submit} className="flex flex-wrap gap-3">
+        <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <input aria-label="Comparable ticker" type="text" placeholder="Enter comp ticker (e.g., GOOGL, META)"
             value={compTicker} disabled={loading} onChange={(event) => onTickerChange(event.target.value.toUpperCase())}
-            className="flex-1 min-w-48 px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
+            className="flex-1 min-w-0 sm:min-w-48 px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" />
           <button type="submit" disabled={!compTicker.trim() || loading}
             className="px-5 py-2.5 bg-blue-700 text-white rounded-lg hover:bg-blue-800 disabled:opacity-50 font-medium">
             Add Comparable

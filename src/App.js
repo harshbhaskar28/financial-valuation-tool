@@ -131,7 +131,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 p-6">
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 p-3 sm:p-6">
       <div className="max-w-7xl mx-auto">
         <Header
           companyData={companyData}
@@ -146,7 +146,7 @@ export default function App() {
           })}
         />
         <TabNav activeTab={activeTab} hasCompany={Boolean(companyData)} onTabChange={setActiveTab} />
-        <main>
+        <main className="break-words">
           {notification && (
             <AlertBanner type={notification.type} onDismiss={() => setNotification(null)}>
               {notification.message}
