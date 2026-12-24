@@ -225,6 +225,7 @@ export default function App() {
             <ValuationSummaryTab
               key={companyData.ticker}
               companyData={companyData}
+              dcfAvailable={dcfAvailable}
               dcfAssumptions={dcfAssumptions}
               comps={comps}
               historicalBands={historicalBands}

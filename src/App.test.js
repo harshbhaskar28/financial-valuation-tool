@@ -405,6 +405,29 @@ test('loads the unified endpoint and scopes the memo and Q&A history to the sear
   expect(await screen.findByRole('rowheader', { name: /Next Co.*Target/ })).toBeInTheDocument();
 });
 
+test('keeps non-DCF Football Field methods when CapEx is missing', async () => {
+  const period = {
+    date: '2024-12-31', period: 'FY',
+    incomeStatement: {
+      revenue: 120e6, grossProfit: 60e6, operatingExpenses: 20e6,
+      ebitda: 30e6, ebit: 26e6, depreciationAndAmortization: 4e6
+    },
+    balanceSheet: { totalCurrentAssets: 15e6, totalCurrentLiabilities: 10e6 }
+  };
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+    profile: { name: 'Missing CapEx Co' },
+    quote: { price: 25, currency: 'USD', sharesOutstanding: 10e6, marketCap: 250e6, fiftyTwoWeekHigh: 30, fiftyTwoWeekLow: 20 },
+    financials: { currency: 'USD', annual: [period], quarterly: [], ltm: null }
+  }) });
+
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'nocapex{enter}');
+  await screen.findByText('Missing CapEx Co (NOCAPEX)');
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  expect(screen.getByRole('rowheader', { name: '52-Week Range' })).toBeInTheDocument();
+  expect(screen.queryByRole('rowheader', { name: /^DCF/ })).not.toBeInTheDocument();
+});
+
 test('does not present DCF or target trading multiples in mismatched currencies', async () => {
   const period = {
     date: '2024-12-31', period: 'FY',
