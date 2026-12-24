@@ -119,7 +119,8 @@ export default function App() {
   const getExportParams = () => ({
     companyData, dcfAssumptions, dcfResults: dcfAvailable ? calculateDCF(companyData, dcfAssumptions) : null,
     sensitivityData: dcfAvailable ? generateSensitivityGrid(companyData, dcfAssumptions) : null,
-    comps, aiInsight: analyst.memo?.memo.summary || aiAssumptionsStatus.reasoning || '', isDemoData, dataWarnings
+    comps, aiInsight: analyst.memo?.memo.summary || aiAssumptionsStatus.reasoning || '',
+    aiInsightLabel: analyst.memo?.fallback ? analyst.memo.label : null, isDemoData, dataWarnings
   });
 
   const handleExport = async (format, download) => {

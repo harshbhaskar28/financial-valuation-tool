@@ -4,7 +4,9 @@ import { calculateCompsSummary, calculateImpliedValuations, calculateNetDebt, pr
 import { calculateDCF } from '../../utils/valuation/dcf';
 import { buildFootballFieldData } from '../../utils/valuation/footballField';
 import { calculateDDM, calculateEPV, calculateHistoricalMultiplesValuation } from '../../utils/valuation/secondaryValuation';
+import { buildPriceTarget } from '../../utils/valuation/priceTarget';
 import FootballFieldChart from './FootballFieldChart';
+import PriceTargetCard from './PriceTargetCard';
 
 const BAND_POINTS = ['low', 'mid', 'high'];
 const dollars = (value, decimals = 2) =>
@@ -74,24 +76,21 @@ export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssu
   const dcfBands = calculateDcfBands(companyData, dcfResults);
   const compsImplied = calculateImpliedValuations(companyData, calculateCompsSummary(comps));
   const data = buildFootballFieldData({ companyData, dcfResults: dcfBands, compsImplied, historicalMultiples, epv, ddm });
+  const consensus = companyData.consensus ?? null;
+  const priceTarget = buildPriceTarget({ rows: data.rows, currentPrice: data.currentPrice, consensus });
 
   return (
     <div className="space-y-6">
+      <PriceTargetCard priceTarget={priceTarget} consensus={consensus} currentPrice={data.currentPrice} currency={companyData.quoteCurrency} />
+
       <section className="bg-white rounded-xl shadow-md border border-gray-200 p-6">
         <h2 className="text-xl font-semibold">Valuation Football Field</h2>
         <p className="text-sm text-gray-600 mt-1">Implied equity value per share for {companyData.ticker} across available methods.</p>
-        <dl className="my-4 grid gap-3 sm:grid-cols-3 rounded-lg bg-slate-50 p-4 tabular-nums">
-          {[
-            ['Current price', dollars(data.currentPrice)],
-            ['Composite midpoint', dollars(data.compositeMid)],
-            ['Composite upside / downside', percentage(priceUpside(data.compositeMid, data.currentPrice))]
-          ].map(([label, value]) => <div key={label}><dt className="text-sm text-gray-600">{label}</dt><dd className="text-xl font-semibold">{value}</dd></div>)}
-        </dl>
         <FootballFieldChart data={data} />
-        <p className="mt-4 text-xs text-gray-600">The composite is the equal-weighted mean of available method midpoints, excluding the 52-week trading range.
-          {calculateNetDebt(companyData) === null && ' Net debt is unavailable; enterprise methods assume a zero adjustment.'}
+        {(calculateNetDebt(companyData) === null || comps.some(({ isDemo }) => isDemo)) && <p className="mt-4 text-xs text-gray-600">
+          {calculateNetDebt(companyData) === null && 'Net debt is unavailable; enterprise methods assume a zero adjustment.'}
           {comps.some(({ isDemo }) => isDemo) && ' Comps bands include illustrative demo peers.'}
-        </p>
+        </p>}
       </section>
 
       <section className="bg-white rounded-xl shadow-md border border-gray-200 p-6">

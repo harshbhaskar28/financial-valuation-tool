@@ -67,7 +67,7 @@ function addFooters(doc, company, isDemoData) {
   }
 }
 
-export function buildValuationPdf({ companyData, dcfResults, sensitivityData, comps = [], aiInsight = '', isDemoData = false, dataWarnings = [] }) {
+export function buildValuationPdf({ companyData, dcfResults, sensitivityData, comps = [], aiInsight = '', aiInsightLabel = null, isDemoData = false, dataWarnings = [] }) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' });
   doc.setProperties({ title: `${companyData.ticker} | Valuation Tear Sheet` });
   const height = doc.internal.pageSize.getHeight();
@@ -187,7 +187,7 @@ export function buildValuationPdf({ companyData, dcfResults, sensitivityData, co
 
   const commentary = typeof aiInsight === 'string' ? aiInsight.trim() : '';
   if (commentary) {
-    section('AI-Generated Commentary');
+    section(aiInsightLabel || 'AI-Generated Commentary');
     paragraph(commentary);
   }
 

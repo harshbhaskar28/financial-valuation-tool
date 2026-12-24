@@ -19,6 +19,22 @@ const balanceValues = (balance) => ({
   totalDebt: inMillions(balance.totalDebt),
   cashAndCashEquivalents: inMillions(balance.cashAndCashEquivalents ?? balance.cashAndEquivalents ?? balance.cash)
 });
+const positiveNumber = (value) => asNumber(value) > 0 ? asNumber(value) : null;
+
+export const normalizeConsensus = (consensus, quoteCurrency) => {
+  if (!consensus || (consensus.currency && quoteCurrency && consensus.currency !== quoteCurrency)) return null;
+  const mean = positiveNumber(consensus.mean);
+  const median = positiveNumber(consensus.median);
+  if (mean === null && median === null) return null;
+  return {
+    mean,
+    median,
+    high: positiveNumber(consensus.high),
+    low: positiveNumber(consensus.low),
+    analystCount: positiveNumber(consensus.analystCount),
+    source: consensus.source ?? null
+  };
+};
 const statementForPeriod = (rows, income, index) => (rows.find((row) => income.date && row?.date === income.date)
   ?? (rows[index]?.date ? undefined : rows[index]) ?? {});
 
@@ -167,6 +183,7 @@ const fetchUnifiedCompany = async (symbol) => {
       currency: statements.currency,
       currentPrice: price,
       quoteCurrency: quote.currency ?? null,
+      consensus: normalizeConsensus(payload.analystConsensus, quote.currency),
       sharesOutstanding: toMillions(quote.sharesOutstanding) ?? (marketCap !== null && price > 0 ? marketCap / price : null),
       marketCap,
       enterpriseValue: toMillions(quote.enterpriseValue),
@@ -293,6 +310,10 @@ const requestStructuredAI = (body) => requestJson('ai-analysis', {
 
 const isText = (value) => typeof value === 'string' && !!value.trim();
 const isTextList = (value) => Array.isArray(value) && value.every(isText);
+const aiOrigin = (data) => ({
+  provider: data.provider ?? null,
+  ...(data.fallback === true && { fallback: true, label: isText(data.label) ? data.label : null })
+});
 
 export const fetchAIMemo = async (company) => {
   try {
@@ -302,7 +323,8 @@ export const fetchAIMemo = async (company) => {
         !['bullThesis', 'bearThesis', 'risks'].every((field) => isTextList(memo?.[field]))) {
       throw new Error(getApiErrorMessage(data, 'No complete investment memo returned'));
     }
-    return { memo, source: 'ai', provider: data.provider ?? null, error: null };
+    const origin = aiOrigin(data);
+    return { memo, source: origin.fallback ? 'local' : 'ai', ...origin, error: null };
   } catch (error) {
     return { memo: null, source: 'unavailable', provider: null, error: `AI memo unavailable: ${error.message}` };
   }
@@ -315,7 +337,7 @@ export const askAIAnalyst = async (company, question) => {
     if (!isText(result?.answer) || !isTextList(result?.citedMetrics)) {
       throw new Error(getApiErrorMessage(data, 'No analyst answer returned'));
     }
-    return { answer: result.answer, citedMetrics: result.citedMetrics, provider: data.provider ?? null, error: null };
+    return { answer: result.answer, citedMetrics: result.citedMetrics, ...aiOrigin(data), error: null };
   } catch (error) {
     return { answer: null, citedMetrics: [], provider: null, error: `AI Q&A unavailable: ${error.message}` };
   }
