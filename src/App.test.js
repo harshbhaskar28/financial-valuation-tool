@@ -4,8 +4,12 @@ import App from './App';
 import { API_BASE_URL, buildDemoCompanyData } from './services/api';
 import { formatCurrency } from './utils/formatters';
 import { calculateDCF } from './utils/valuation/dcf';
+import { exportValuationExcel } from './utils/export/excelExport';
+import { exportValuationPdf } from './utils/export/pdfExport';
 
 jest.mock('recharts', () => ({ ResponsiveContainer: () => null }));
+jest.mock('./utils/export/excelExport', () => ({ exportValuationExcel: jest.fn() }));
+jest.mock('./utils/export/pdfExport', () => ({ exportValuationPdf: jest.fn() }));
 
 const originalFetch = global.fetch;
 const validAssumptions = { wacc: 10, terminalGrowth: 2.5, exitMultiple: 12, revenueGrowth: [8, 7, 6, 5, 4] };
@@ -25,6 +29,7 @@ beforeEach(() => {
 
 afterEach(() => {
   global.fetch = originalFetch;
+  jest.clearAllMocks();
   jest.restoreAllMocks();
 });
 
@@ -37,6 +42,8 @@ test('renders the heading and navigation with data views disabled until a compan
   }
   expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Export CSV' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Export Excel' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Export PDF' })).not.toBeInTheDocument();
   expect(screen.queryByText('Demo Data:')).not.toBeInTheDocument();
   expect(screen.queryByText('Recent Tickers:')).not.toBeInTheDocument();
 });
@@ -55,6 +62,8 @@ test('submits a ticker, falls back inline without an alert, and keeps the demo b
   expect(fetchButton).toBeEnabled();
   expect(global.fetch.mock.calls.map(([url]) => url)).toContain(`${API_BASE_URL}/api/income-statement/AAPL`);
   expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Export Excel' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Export PDF' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Financials' })).toBeEnabled();
   userEvent.click(screen.getByRole('button', { name: 'Dismiss notification' }));
   expect(screen.queryByText(/could not load live financials/i)).not.toBeInTheDocument();
@@ -63,6 +72,38 @@ test('submits a ticker, falls back inline without an alert, and keeps the demo b
   expect(screen.getByText(/Claude suggested these assumptions/i)).toBeInTheDocument();
   expect(screen.getByText('Demo Data:')).toBeInTheDocument();
   expect(alertSpy).not.toHaveBeenCalled();
+});
+
+test('downloads Excel and PDF with the current model and reports download errors inline', async () => {
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
+  await screen.findByRole('button', { name: 'Export Excel' });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Fetch Data' })).toBeEnabled());
+  userEvent.click(screen.getByRole('button', { name: 'DCF Model' }));
+  fireEvent.change(screen.getByRole('combobox', { name: 'Forecast Horizon' }), { target: { value: '10' } });
+  userEvent.click(screen.getByRole('checkbox', { name: 'Mid-Year Convention' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Total Debt' }), { target: { value: '500' } });
+  userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
+  userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+  const expected = expect.objectContaining({
+    companyData: expect.objectContaining({ ticker: 'AAPL' }),
+    dcfAssumptions: expect.objectContaining({ wacc: 10, horizon: 10, midYearConvention: true, totalDebt: 500 }),
+    dcfResults: expect.objectContaining({
+      pvForecast: expect.any(Number),
+      assumptions: expect.objectContaining({ horizon: 10, midYearConvention: true }),
+      bridge: expect.objectContaining({ totalDebt: 500, equityValueExitMultiple: expect.any(Number) })
+    }),
+    sensitivityData: expect.objectContaining({ rowValues: [8, 9, 10, 11, 12], matrix: expect.any(Array) }),
+    comps: [],
+    aiInsight: expect.any(String),
+    isDemoData: true
+  });
+  await waitFor(() => expect(exportValuationExcel).toHaveBeenCalledWith(expected));
+  await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expected));
+
+  exportValuationPdf.mockImplementationOnce(() => { throw new Error('Download failed'); });
+  userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+  expect(await screen.findByText('Could not export PDF. Please try again.')).toBeInTheDocument();
 });
 
 test('restores a recent ticker and lets the user run it again without duplicating the history', async () => {
@@ -94,6 +135,18 @@ test('adds a fallback comparable and reports duplicate tickers inline', async ()
   userEvent.click(screen.getByRole('button', { name: 'Add Comparable' }));
   expect(await screen.findByText('META Corp')).toBeInTheDocument();
   expect(screen.getByText(/using demo data for comparable meta/i)).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
+  userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+  const expected = expect.objectContaining({
+    comps: [expect.objectContaining({
+      ticker: 'META', isDemo: true, evEstimated: false,
+      enterpriseValue: expect.any(Number), totalDebt: expect.any(Number), cashAndCashEquivalents: expect.any(Number),
+      evEbit: expect.any(Number), pe: expect.any(Number), pFcf: expect.any(Number),
+      revenueGrowth: expect.any(Number), ebitdaMargin: expect.any(Number)
+    })]
+  });
+  await waitFor(() => expect(exportValuationExcel).toHaveBeenCalledWith(expected));
+  await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expected));
 
   userEvent.type(input, 'meta');
   userEvent.click(screen.getByRole('button', { name: 'Add Comparable' }));
@@ -265,6 +318,13 @@ test('labels missing statements as partial and keeps their warnings visible on d
   expect(screen.getByRole('status')).toHaveTextContent('Balance sheet data was unavailable; working capital defaults to $0.');
   expect(screen.getByRole('status')).toHaveTextContent('Cash flow statement data was unavailable; CapEx and FCF default to $0.');
   expect(screen.queryByRole('button', { name: 'Dismiss notification' })).not.toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+  await waitFor(() => expect(exportValuationPdf).toHaveBeenCalledWith(expect.objectContaining({
+    dataWarnings: [
+      'Balance sheet data was unavailable; working capital defaults to $0.',
+      'Cash flow statement data was unavailable; CapEx and FCF default to $0.'
+    ]
+  })));
 
   userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
   expect(screen.getByText('No valid valuation ranges are available for this company.')).toBeInTheDocument();

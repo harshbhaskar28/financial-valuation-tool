@@ -35,15 +35,15 @@ export const buildFallbackDcfAssumptions = (company) => {
 };
 
 function operatingNwc(latest) {
-  if (Number.isFinite(latest.operatingNwc)) return latest.operatingNwc;
+  if (Number.isFinite(latest.operatingNwc)) return { balance: latest.operatingNwc, usesReportedNwc: false };
   const assets = latest.totalCurrentAssets ?? latest.currentAssets;
   const liabilities = latest.totalCurrentLiabilities ?? latest.currentLiabilities;
   const cash = latest.cashAndEquivalents ?? latest.cashAndCashEquivalents;
   const debt = latest.shortTermDebt ?? latest.currentDebt;
   if ([assets, liabilities, cash, debt].every(Number.isFinite)) {
-    return assets - cash - (finiteOrNull(latest.shortTermInvestments) ?? 0) - (liabilities - debt);
+    return { balance: assets - cash - (finiteOrNull(latest.shortTermInvestments) ?? 0) - (liabilities - debt), usesReportedNwc: false };
   }
-  return latest.nwc;
+  return { balance: latest.nwc, usesReportedNwc: true };
 }
 
 export function resizeAssumptionsForHorizon(assumptions = {}, horizon = assumptions.horizon, companyData) {
@@ -56,7 +56,7 @@ export function resizeAssumptionsForHorizon(assumptions = {}, horizon = assumpti
     taxRate: finiteOrNull(latest.taxRate) ?? ratio(latest.incomeTaxExpense, latest.incomeBeforeTax, 25),
     capexRate: ratio(latest.capex, revenue),
     daRate: ratio(latest.depAmort, revenue),
-    nwcRate: ratio(operatingNwc(latest), revenue)
+    nwcRate: ratio(operatingNwc(latest).balance, revenue)
   };
   const years = horizon === 10 ? 10 : 5;
   const drivers = Object.fromEntries(Object.entries(defaults).map(([key, fallback]) => [
@@ -156,13 +156,15 @@ export function calculateDCF(companyData, dcfAssumptions = {}) {
   const assumptions = modelAssumptions(companyData, dcfAssumptions);
   const grossMargin = ratio(latest.grossProfit, latest.revenue) / 100;
   let revenue = latest.revenue;
-  let nwcBalance = finiteOrNull(operatingNwc(latest)) ?? 0;
+  const { balance, usesReportedNwc } = operatingNwc(latest);
+  const openingNwcBalance = finiteOrNull(balance) ?? 0;
+  let nwcBalance = openingNwcBalance;
   const forecast = assumptions.revenueGrowth.map((growth, i) => {
     const projection = projectYear(revenue, nwcBalance, growth, grossMargin, assumptions, i, Number(latest.year) + i + 1);
     ({ revenue, nwcBalance } = projection);
     return projection;
   });
-  return { ...valueForecast(forecast, grossMargin, assumptions), assumptions, grossMargin };
+  return { ...valueForecast(forecast, grossMargin, assumptions), assumptions, grossMargin, openingNwcBalance, usesReportedNwc };
 }
 
 export const DEFAULT_CAPM_INPUTS = {
