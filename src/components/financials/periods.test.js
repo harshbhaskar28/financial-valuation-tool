@@ -9,15 +9,24 @@ const quarters = (shareCounts, netIncome = quarterNetIncome) => quarterDates.map
   cashFlow: {}
 }));
 
-test('prior LTM derives EPS from trailing net income and the mean of reported quarterly diluted shares', () => {
+test('prior LTM averages reported quarterly diluted shares but leaves EPS missing without an annual statement', () => {
   const prior = priorLtm(latest, { annual: [], quarterly: quarters([60, 90, null, 150]) });
-  expect(prior.incomeStatement).toMatchObject({ netIncome: 220, dilutedShares: 100, eps: 2.2 });
+  expect(prior.incomeStatement).toMatchObject({ netIncome: 220, dilutedShares: 100, eps: null });
 });
 
 test('prior LTM prefers reported annual EPS and diluted shares when the fiscal date matches', () => {
   const annual = [{ date: '2023-12-31', missingStatements: [], incomeStatement: { dilutedShares: 105, eps: 2.1 } }];
   const prior = priorLtm(latest, { annual, quarterly: quarters([60, 90, null, 150]) });
   expect(prior.incomeStatement).toMatchObject({ netIncome: 220, dilutedShares: 105, eps: 2.1 });
+});
+
+test.each([
+  ['2023-12-30', 2.1, 100],
+  ['2023-12-31', null, 105]
+])('prior LTM requires reported EPS for the exact fiscal date (annual date %s, EPS %s)', (date, eps, expectedShares) => {
+  const annual = [{ date, missingStatements: [], incomeStatement: { dilutedShares: 105, eps } }];
+  const prior = priorLtm(latest, { annual, quarterly: quarters([60, 90, null, 150]) });
+  expect(prior.incomeStatement).toMatchObject({ dilutedShares: expectedShares, eps: null });
 });
 
 test.each([

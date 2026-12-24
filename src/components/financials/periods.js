@@ -35,9 +35,7 @@ export const priorLtm = (period, { annual, quarterly }) => {
     .filter(Number.isFinite);
   const meanShares = shareCounts.length ? shareCounts.reduce((a, b) => a + b, 0) / shareCounts.length : null;
   const dilutedShares = reportedAnnual?.incomeStatement.dilutedShares ?? meanShares;
-  const eps = reportedAnnual?.incomeStatement.eps ??
-    (Number.isFinite(incomeStatement.netIncome) && Number.isFinite(dilutedShares) && dilutedShares > 0
-      ? incomeStatement.netIncome / dilutedShares : null);
+  const eps = reportedAnnual?.incomeStatement.eps ?? null;
   return {
     ...last,
     period: 'LTM',
