@@ -464,7 +464,9 @@ test('posts exact memo and Q&A tasks and returns structured results', async () =
     .mockResolvedValueOnce(mockResponse({ result: qa, provider: 'anthropic' }));
 
   await expect(fetchAIMemo(company)).resolves.toEqual({ memo, source: 'ai', provider: 'anthropic', error: null });
-  await expect(askAIAnalyst(company, 'How did sales change?')).resolves.toEqual({ ...qa, provider: 'anthropic', error: null });
+  await expect(askAIAnalyst(company, 'How did sales change?')).resolves.toEqual({
+    ...qa, citations: [], grounded: true, ungroundedReason: null, sourcesChecked: [], provider: 'anthropic', error: null
+  });
   const calls = global.fetch.mock.calls.map(([url, { method, headers, body }]) => [url, method, headers['Content-Type'], JSON.parse(body)]);
   expect(calls).toEqual([
     [`${API_BASE_URL}/api/ai-analysis`, 'POST', 'application/json', { task: 'memo', ticker: 'TEST' }],
@@ -477,7 +479,26 @@ test('structured AI passes through the local fallback flag and label', async () 
   const origin = { provider: 'local', fallback: true, label: 'Local rules-based valuation summary (not AI-generated)' };
   const result = { answer: 'Key figures.', citedMetrics: [] };
   global.fetch.mockResolvedValueOnce(mockResponse({ ...origin, result }));
-  await expect(askAIAnalyst(company, 'How did sales change?')).resolves.toEqual({ ...result, ...origin, error: null });
+  await expect(askAIAnalyst(company, 'How did sales change?')).resolves.toEqual({
+    ...result, ...origin, citations: [], grounded: true, ungroundedReason: null, sourcesChecked: [], error: null
+  });
+});
+
+test('company Q&A sends model context and history and returns evidence metadata', async () => {
+  const company = buildDemoCompanyData('TEST');
+  const modelContext = { dcfAssumptions: { wacc: 10 } };
+  const history = [{ role: 'user', content: 'How much debt?' }];
+  const result = {
+    answer: 'There is not enough evidence.', citedMetrics: [], citations: [], grounded: false,
+    ungroundedReason: 'No filings report this.', sourcesChecked: ['Annual statements']
+  };
+  global.fetch.mockResolvedValueOnce(mockResponse({ result, provider: 'groq' }));
+  await expect(askAIAnalyst(company, 'What about this year?', { modelContext, history })).resolves.toEqual({
+    ...result, provider: 'groq', error: null
+  });
+  expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({
+    task: 'qa', ticker: 'TEST', question: 'What about this year?', modelContext, history
+  });
 });
 
 test('structured AI returns honest error states for unconfigured or empty responses', async () => {

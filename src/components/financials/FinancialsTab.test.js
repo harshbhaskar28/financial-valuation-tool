@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BarChart, LineChart } from 'recharts';
-import { askAIAnalyst, buildDemoCompanyData, fetchAIMemo } from '../../services/api';
+import { buildDemoCompanyData, fetchAIMemo } from '../../services/api';
 import { useAnalyst } from './AiMemoPanel';
 import FinancialsTab from './FinancialsTab';
 
@@ -16,7 +16,6 @@ jest.mock('recharts', () => {
 });
 jest.mock('../../services/api', () => ({
   ...jest.requireActual('../../services/api'),
-  askAIAnalyst: jest.fn(),
   fetchAIMemo: jest.fn()
 }));
 
@@ -178,37 +177,13 @@ test('renders all memo sections and only the structured response it received', a
   expect(memo.getByText('No items returned.')).toBeInTheDocument();
 });
 
-test('accepts suggestions and free-text questions, preserving history and citations', async () => {
-  const company = buildDemoCompanyData('DEMO');
-  askAIAnalyst
-    .mockResolvedValueOnce({ answer: 'First answer.', citedMetrics: ['FY 2024 FCF'], error: null })
-    .mockResolvedValueOnce({ answer: 'Second answer.', citedMetrics: [], error: null });
-  render(<Explorer company={company} />);
-  const questions = within(screen.getByRole('group', { name: 'Suggested questions' }));
-  expect(questions.getAllByRole('button')).toHaveLength(3);
-  expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
-  const suggestion = 'How has free cash flow changed year over year?';
-  userEvent.click(questions.getByRole('button', { name: suggestion }));
-  expect(await screen.findByText('First answer.')).toBeInTheDocument();
-  expect(askAIAnalyst).toHaveBeenCalledWith(company, suggestion);
-  expect(within(screen.getByRole('list', { name: 'Cited metrics' })).getByText('FY 2024 FCF')).toBeInTheDocument();
-  userEvent.type(screen.getByRole('textbox', { name: 'Analyst question' }), '  How much debt?  {enter}');
-  expect(await screen.findByText('Second answer.')).toBeInTheDocument();
-  expect(screen.getByText('First answer.')).toBeInTheDocument();
-  expect(askAIAnalyst).toHaveBeenLastCalledWith(company, 'How much debt?');
-});
-
 test('shows inline AI errors without adding artificial commentary', async () => {
   fetchAIMemo.mockResolvedValueOnce({ memo: null, error: 'AI memo unavailable: AI_NOT_CONFIGURED' });
-  askAIAnalyst.mockResolvedValueOnce({ answer: null, citedMetrics: [], error: 'AI Q&A unavailable: AI_NOT_CONFIGURED' });
   render(<Explorer company={buildDemoCompanyData('DEMO')} />);
   choose('Generate Investment Memo');
   expect(await screen.findByRole('alert')).toHaveTextContent('The investment memo is unavailable right now. Please try again later.');
-  choose('How has free cash flow changed year over year?');
-  expect(await screen.findByText('An answer is unavailable right now. Please try again later.')).toBeInTheDocument();
   expect(screen.queryByText(/AI_NOT_CONFIGURED/)).not.toBeInTheDocument();
   expect(screen.queryByRole('article')).not.toBeInTheDocument();
-  expect(screen.queryByRole('list', { name: 'Cited metrics' })).not.toBeInTheDocument();
 });
 
 test('shows the backend label instead of an AI attribution for local fallback results', async () => {
@@ -217,12 +192,9 @@ test('shows the backend label instead of an AI attribution for local fallback re
   fetchAIMemo.mockResolvedValueOnce({ memo: {
     summary: 'Reported figures.', bullThesis: [], bearThesis: [], moat: 'Not assessed.', risks: [], valuationTakeaway: 'Multiples.'
   }, ...origin });
-  askAIAnalyst.mockResolvedValueOnce({ answer: 'Key figures.', citedMetrics: [], ...origin });
   render(<Explorer company={buildDemoCompanyData('DEMO')} />);
   choose('Generate Investment Memo');
   await screen.findByRole('article', { name: 'DEMO investment memo' });
-  choose('How has free cash flow changed year over year?');
-  await screen.findByText('Key figures.');
-  expect(screen.getAllByText(label)).toHaveLength(2);
+  expect(screen.getByText(label)).toBeInTheDocument();
   expect(screen.queryByText(/AI-generated ·/)).not.toBeInTheDocument();
 });

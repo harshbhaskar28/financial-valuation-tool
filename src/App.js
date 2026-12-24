@@ -7,6 +7,7 @@ import FinancialsTab from './components/financials/FinancialsTab';
 import CompanyContext from './components/layout/CompanyContext';
 import Header from './components/layout/Header';
 import TabNav from './components/layout/TabNav';
+import CompanyQaChatbox from './components/qa/CompanyQaChatbox';
 import CompanySearchTab from './components/search/CompanySearchTab';
 import TickerSearch from './components/search/TickerSearch';
 import BankerSummaryTab from './components/summary/BankerSummaryTab';
@@ -264,6 +265,14 @@ export default function App() {
               onHistoricalBandsChange={setHistoricalBands}
             />
           ))}
+          <CompanyQaChatbox
+            companyData={companyData}
+            dcfAssumptions={dcfAssumptions}
+            dcfAvailable={dcfAvailable}
+            comps={comps}
+            isDemoData={isDemoData}
+            inline={activeTab === 'search'}
+          />
         </main>
       </div>
     </div>
