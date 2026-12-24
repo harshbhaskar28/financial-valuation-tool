@@ -52,6 +52,15 @@ test('still exports when an AI insights request returned null', () => {
   expect(pdf).not.toContain('AI-Generated Commentary');
 });
 
+test('labels fallback peers as demo even for a live target', () => {
+  const comps = [{ ...buildDemoCompData('DEMO'), isDemo: true }, buildDemoCompData('LIVE')];
+  const pdf = buildValuationPdf({ ...params, comps }).output();
+  expect(pdf).toContain('DEMO Corp \\(Demo\\)');
+  expect(pdf).toContain('LIVE Corp');
+  expect(pdf).not.toContain('LIVE Corp \\(Demo\\)');
+  expect(pdf).not.toContain('DEMO DATA');
+});
+
 test('keeps the report usable without a DCF and with an unavailable peer multiple', () => {
   const pdf = buildValuationPdf({
     ...params, dcfResults: null, comps: [{ ...buildDemoCompData('PEER'), ebitda: 0 }]

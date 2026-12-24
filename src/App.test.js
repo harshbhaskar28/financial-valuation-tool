@@ -127,6 +127,10 @@ test('adds a fallback comparable and reports duplicate tickers inline', async ()
   userEvent.click(screen.getByRole('button', { name: 'Add Comparable' }));
   expect(await screen.findByText('META Corp')).toBeInTheDocument();
   expect(screen.getByText(/using demo data for comparable meta/i)).toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
+  await waitFor(() => expect(exportValuationExcel).toHaveBeenCalledWith(expect.objectContaining({
+    comps: [expect.objectContaining({ ticker: 'META', isDemo: true })]
+  })));
 
   userEvent.type(input, 'meta');
   userEvent.click(screen.getByRole('button', { name: 'Add Comparable' }));

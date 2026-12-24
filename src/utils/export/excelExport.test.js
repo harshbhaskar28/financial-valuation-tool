@@ -88,6 +88,13 @@ test('calculates peer-only median and mean, excluding undefined multiples', () =
   expect(Sheets.Comps.H7.v).toBe('');
 });
 
+test('labels only demo peers as demo in the workbook', () => {
+  const comps = [{ ...buildDemoCompData('DEMO'), isDemo: true }, buildDemoCompData('LIVE')];
+  const { Sheets } = buildValuationWorkbook({ ...params, comps });
+  expect(Sheets.Comps.A4.v).toBe('DEMO Corp (Demo)');
+  expect(Sheets.Comps.A5.v).toBe('LIVE Corp');
+});
+
 test('includes the target alone without peers and marks missing DCF data unavailable', () => {
   const { Sheets } = buildValuationWorkbook({ ...params, companyData: { ...companyData, financials: [] }, dcfResults: null });
   expect(Sheets.Summary.B7).toBeUndefined();

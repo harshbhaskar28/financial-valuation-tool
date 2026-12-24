@@ -39,6 +39,7 @@ export function getComparables(companyData, comps) {
   };
   const rows = [target, ...comps].map((comp) => ({
     ...comp,
+    name: comp.isDemo ? `${comp.name} (Demo)` : comp.name,
     evRevenue: comp.enterpriseValue / comp.revenue,
     evEbitda: comp.enterpriseValue / comp.ebitda
   }));
