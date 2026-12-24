@@ -131,6 +131,29 @@ test('loads a suggested peer and remaining peers, then reconciles peer valuation
   expect(screen.getByRole('spinbutton', { name: 'P/E mid multiple' })).toHaveValue(60);
 });
 
+test('clears peer rows and the pending comparable ticker when the target changes', async () => {
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'aapl{enter}');
+  await screen.findByText('Demo Data:');
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  userEvent.click(await screen.findByRole('button', { name: 'MSFT' }));
+  await screen.findByText('MSFT Corp');
+  userEvent.type(screen.getByPlaceholderText(/enter comp ticker/i), 'META');
+
+  userEvent.click(screen.getByRole('button', { name: 'Company Search' }));
+  const input = screen.getByRole('textbox', { name: 'Ticker symbol' });
+  userEvent.clear(input);
+  userEvent.type(input, 'nvda{enter}');
+  await screen.findByText('NVDA Corporation (NVDA)');
+
+  userEvent.click(screen.getByRole('button', { name: 'Comps Analysis' }));
+  await screen.findByRole('button', { name: 'AMD' });
+  expect(screen.queryByText('MSFT Corp')).not.toBeInTheDocument();
+  expect(screen.getByPlaceholderText(/enter comp ticker/i)).toHaveValue('');
+  userEvent.click(screen.getByRole('button', { name: 'Football Field' }));
+  expect(screen.queryByRole('rowheader', { name: 'Comps (EV/EBITDA)' })).not.toBeInTheDocument();
+});
+
 test('loads live data and reports unavailable AI without substituting fake analysis', async () => {
   global.fetch.mockResolvedValueOnce({ ok: true, json: async () => [{ date: '2024-12-31', revenue: 100000000 }] })
     .mockResolvedValueOnce({ ok: true, json: async () => [{ totalCurrentAssets: 5000000, totalDebt: 32000000, cashAndCashEquivalents: 12000000 }] })

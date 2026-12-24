@@ -59,9 +59,12 @@ export default function App() {
     setLoading(true);
     try {
       const { data, isDemo, error, warnings } = await fetchCompanyFinancials(symbol);
-      if (data.ticker !== companyData?.ticker) setHistoricalBands({});
+      if (data.ticker !== companyData?.ticker) {
+        setHistoricalBands({});
+        setComps([]);
+        setCompTicker('');
+      }
       setCompanyData(data);
-      setComps((previous) => previous.filter((comp) => comp.ticker !== data.ticker));
       setIsDemoData(isDemo);
       setDataWarnings(warnings);
       if (isDemo) setNotification({ type: 'warning', message: `Could not load live financials for ${symbol}. ${error}` });
