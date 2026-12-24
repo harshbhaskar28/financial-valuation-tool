@@ -1,4 +1,4 @@
-import { buildFallbackDriverCommentary, buildPnlFcfSummary, normalizeDriverCommentary } from './driverSummary';
+import { buildBankThesisRisks, buildFallbackDriverCommentary, buildPnlFcfSummary, normalizeDriverCommentary } from './driverSummary';
 
 const period = (date, revenue, nwc, kind = 'FY') => ({
   date, period: kind, missingStatements: [],
@@ -149,4 +149,46 @@ test('keeps primary and analyst citations, rejects unsafe links and falls back o
   ]);
   expect(result.categories.workingCapital).toBe(fallback.categories.workingCapital);
   expect(normalizeDriverCommentary({ categories: { revenue: {} } }, fallback)).toBe(fallback);
+});
+
+const bankPeriod = (date, incomeStatement, kind = 'FY') => ({
+  date, period: kind, missingStatements: [], incomeStatement, cashFlow: {},
+  balanceSheet: { totalEquity: 70, goodwill: 10, intangibleAssets: 0, preferredStock: 0, totalAssets: 1010 }
+});
+
+test('grounds four bank drivers and risks in comparable-period operating and capital metrics', () => {
+  const prior = bankPeriod('2024-12-31', {
+    netInterestIncome: 120, noninterestIncome: 30, noninterestExpense: 90, provisionForCreditLosses: 10
+  });
+  const latest = bankPeriod('2025-12-31', {
+    netInterestIncome: 100, noninterestIncome: 25, noninterestExpense: 78, provisionForCreditLosses: 12, netIncomeToCommon: 9
+  });
+  const periods = [prior, latest];
+  const bank = { industry: 'Banks—Regional', sharesOutstanding: 10, statements: { annual: periods, currency: 'USD' } };
+  const commentary = buildFallbackDriverCommentary(bank, periods);
+  const { categories } = commentary;
+  expect(commentary.headline).toBe('FY 2025 vs. FY 2024');
+  expect(Object.keys(categories)).toEqual(['nii', 'creditQuality', 'efficiency', 'capital']);
+  expect(Object.values(categories).map(({ impact }) => impact)).toEqual(['negative', 'negative', 'negative', 'negative']);
+  expect(categories.nii.bullets[0].text).toMatch(/\$100.0M; -16.7% YoY; 80.0% of bank revenue/);
+  expect(categories.creditQuality.bullets[0].text).toContain('$12.0M; +20.0% YoY; 12.0% of NII');
+  expect(categories.efficiency.bullets[0].text).toContain('62.4%; +240 bps YoY');
+  expect(categories.capital.bullets[0].text).toContain('ROTCE was 15.0%; TBV/share was $6.00; TCE / tangible assets was 6.0%');
+  expect(buildBankThesisRisks(bank, periods)).toMatchObject([
+    expect.stringContaining('$100.0M'), expect.stringContaining('+20.0% YoY'),
+    expect.stringContaining('+240 bps YoY'), expect.stringContaining('6.0% TCE / tangible assets')
+  ]);
+  expect(normalizeDriverCommentary({ categories: { revenue: { bullets: [{ text: 'Generic revenue.' }] } } }, commentary))
+    .toBe(commentary);
+});
+
+test('reports bank data gaps without fabricating YoY or current values', () => {
+  const bank = { industry: 'Banking' };
+  const commentary = buildFallbackDriverCommentary(bank, []);
+  expect(commentary.headline).toContain('No bank financial statements');
+  expect(Object.values(commentary.categories).every(({ bullets, impact }) => !bullets.length && impact === 'neutral')).toBe(true);
+  expect(buildBankThesisRisks(bank, [])).toEqual([
+    expect.stringContaining('NII was unavailable'), expect.stringContaining('Credit loss provisions were unavailable')
+  ]);
+  expect(buildBankThesisRisks({ sector: 'Industrials' }, [])).toEqual([]);
 });

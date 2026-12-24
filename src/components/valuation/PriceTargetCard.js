@@ -17,7 +17,7 @@ function ConsensusEstimates({ estimates, currency }) {
   const years = [estimates?.currentYear, estimates?.nextYear].filter(Boolean);
   if (!years.length) return null;
   const revenueFormat = new Intl.NumberFormat('en-US', {
-    notation: 'compact', maximumFractionDigits: 2,
+    notation: 'compact', minimumFractionDigits: 2, maximumFractionDigits: 2,
     ...(/^[A-Z]{3}$/.test(currency) && { style: 'currency', currency })
   });
   return (

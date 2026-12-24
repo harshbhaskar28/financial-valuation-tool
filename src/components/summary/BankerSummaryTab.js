@@ -5,6 +5,7 @@ import {
   buildFallbackDriverCommentary, buildPnlFcfSummary, DRIVER_CALLOUTS, DRIVER_CATEGORIES, formatBps
 } from '../../utils/financials/driverSummary';
 import { formatNullablePercent, formatSignedCurrency } from '../../utils/formatters';
+import { isBankCompany } from '../../utils/valuation/bankValuation';
 import { periodLabel } from '../financials/periods';
 import { ExplorerControls } from '../financials/StatementTable';
 
@@ -72,11 +73,11 @@ function SummaryTable({ title, rows, data, currency, selected, onSelect, note })
               <tr key={key} className={selected === group ? 'bg-forest-soft text-forest'
                 : style === 'total' ? 'bg-slate-50 font-semibold text-slate-900' : 'text-slate-700'}>
                 <th scope="row" className={style === 'ratio' ? 'pl-5 text-left font-normal italic' : 'pl-3 text-left'}>
-                  <button type="button" aria-pressed={selected === group} aria-controls="banker-driver-cards"
+                  {onSelect ? <button type="button" aria-pressed={selected === group} aria-controls="banker-driver-cards"
                     className="py-2 pr-2 text-left hover:underline focus-visible:outline-forest-accent"
                     onClick={() => onSelect(selected === group ? 'all' : group)}>
                     {CALLOUT_ROWS.has(key) && <DriverCallout number={DRIVER_CALLOUTS[group]} />}{label}
-                  </button>
+                  </button> : <span className="inline-block py-2 pr-2">{label}</span>}
                 </th>
                 {data.columns.map((column) => (
                   <td key={`${column.period.period}-${column.period.date}`} className="px-2 py-2 text-right tabular-nums">
@@ -148,7 +149,8 @@ export default function BankerSummaryTab({ companyData, loading }) {
     [annual, quarterly, ltm, view]);
   const data = buildPnlFcfSummary(periods, statements);
   const fallback = buildFallbackDriverCommentary(companyData, periods);
-  const canFetch = view === 'annual' && !!annual.length && source !== 'demo';
+  const bank = isBankCompany(companyData);
+  const canFetch = !bank && view === 'annual' && !!annual.length && source !== 'demo';
   const currentResult = result?.company === companyData && result.request === request ? result.commentary : null;
   const commentary = (canFetch && currentResult) || fallback;
   const pending = canFetch && !currentResult && !loading;
@@ -167,7 +169,9 @@ export default function BankerSummaryTab({ companyData, loading }) {
       : commentary.provider ? 'AI-generated' : 'Sourced Driver Commentary'
     : source === 'demo' ? 'Illustrative Demo Data'
       : canFetch && !pending ? 'Reported Financials (Offline Fallback)' : 'Reported Financials';
-  const tableProps = { data, currency, selected, onSelect: setSelected };
+  const filters = bank ? [['all', 'All'], ...Object.entries(commentary.categories).map(([key, { title }]) => [key, title])] : FILTERS;
+  const selectedDriver = filters.some(([key]) => key === selected) ? selected : 'all';
+  const tableProps = { data, currency, selected: selectedDriver, onSelect: bank ? undefined : setSelected };
 
   return (
     <div className="space-y-6">
@@ -186,7 +190,7 @@ export default function BankerSummaryTab({ companyData, loading }) {
             <RefreshCw className="h-4 w-4" aria-hidden="true" /> Refresh Commentary
           </button>
         </div>
-        {view !== 'annual' && source !== 'demo' && (
+        {!bank && view !== 'annual' && source !== 'demo' && (
           <p className="mt-2 text-xs text-slate-600">Switch to Annual for filing commentary. This view uses financial statements for the selected periods.</p>
         )}
       </section>
@@ -197,17 +201,17 @@ export default function BankerSummaryTab({ companyData, loading }) {
           <div className="min-w-0 space-y-4 lg:col-span-7">
             <SummaryTable title="P&L Summary (Down to EBITDA)" rows={PNL} {...tableProps}
               note={data.prior ? `YoY: ${periodLabel(data.latest.period)} vs. ${periodLabel(data.prior.period)}. Margin and ratio changes are in basis points.`
-                : 'No comparable prior-year period. Select a line item to focus on its drivers.'} />
+                : bank ? 'No comparable prior-year period.' : 'No comparable prior-year period. Select a line item to focus on its drivers.'} />
             <SummaryTable title="Free Cash Flow Summary" rows={FCF} {...tableProps}
               note="FCF is reported or calculated as operating cash flow less CapEx. A positive change in operating NWC is an implied use of cash." />
           </div>
           <section className={`${PANEL} p-4 lg:col-span-5`} aria-labelledby="banker-driver-heading">
             <h3 id="banker-driver-heading" className="mb-3 text-sm font-bold text-slate-900">Key Driver Commentary</h3>
-            <ExplorerControls label="Filter drivers" options={FILTERS} value={selected} onChange={setSelected} />
+            <ExplorerControls label="Filter drivers" options={filters} value={selectedDriver} onChange={setSelected} />
             {pending && <p role="status" className="mt-3 text-sm text-forest">Loading filing commentary…</p>}
             <p className="my-3 rounded-lg bg-slate-900 p-3 text-sm font-semibold text-white">{commentary.headline}</p>
             <div id="banker-driver-cards" className="space-y-3">
-              {Object.entries(commentary.categories).filter(([key]) => selected === 'all' || key === selected)
+              {Object.entries(commentary.categories).filter(([key]) => selectedDriver === 'all' || key === selectedDriver)
                 .map(([key, category]) => <DriverCard key={key} category={category} />)}
             </div>
           </section>

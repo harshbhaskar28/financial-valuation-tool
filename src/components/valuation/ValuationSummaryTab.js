@@ -1,5 +1,7 @@
 import React from 'react';
-import { formatCurrency, formatNumber, formatPercent } from '../../utils/formatters';
+import { formatCurrency, formatMultiple, formatNumber, formatPercent, formatSignedCurrency } from '../../utils/formatters';
+import { isBankCompany } from '../../utils/valuation/bankValuation';
+import { buildBankValuationSummary, parseValuationBands } from '../../utils/valuation/bankValuationSummary';
 import { calculateCompsSummary, calculateImpliedValuations, calculateNetDebt, priceUpside } from '../../utils/valuation/comps';
 import { calculateDCF } from '../../utils/valuation/dcf';
 import { buildFootballFieldData } from '../../utils/valuation/footballField';
@@ -27,12 +29,27 @@ function calculateDcfBands(company, results) {
   }));
 }
 
-function HistoricalBands({ company, defaults, values, onChange, valuations }) {
+function HistoricalBands({ company, defaults, values, onChange, valuations, bankMetrics }) {
+  const bank = Boolean(bankMetrics);
   return (
     <div className="rounded-lg border border-gray-200 p-4">
-      <h4 className="font-semibold">Historical Multiples</h4>
-      <p className="text-sm text-gray-600 mt-1">Defaults use the current multiple ±15%, not observed historical quotes. Enter your own bounds to override them.</p>
-      {Object.entries({ evEbitda: 'EV/EBITDA', pe: 'P/E' }).map(([method, name]) => {
+      <h4 className="font-semibold">{bank ? 'Bank P/E Multiple' : 'Historical Multiples'}</h4>
+      <p className="text-sm text-gray-600 mt-1">{bank
+        ? 'Justified P/E uses ROE, sustainable payout and cost of equity (±1 percentage point). It is applied to reported common EPS. Enter bounds to override.'
+        : 'Defaults use the current multiple ±15%, not observed historical quotes. Enter your own bounds to override them.'}</p>
+      {bank && <dl className="my-2 space-y-1 text-sm tabular-nums">
+        {[
+          ['ROE', percentage(bankMetrics.roe)],
+          ['Cost of Equity', percentage(bankMetrics.costOfEquity)],
+          ['Long-term growth', percentage(defaults.pe?.longTermGrowth)],
+          ['Sustainable payout', percentage(defaults.pe?.sustainablePayout)],
+          ['Justified P/E', formatMultiple(defaults.pe?.justifiedPe)],
+          ['Current P/E', formatMultiple(bankMetrics.currentPe)]
+        ].map(([label, value]) => <div key={label} className="flex gap-2 justify-between">
+          <dt>{label}</dt><dd className="font-semibold text-right">{value}</dd>
+        </div>)}
+      </dl>}
+      {Object.entries(bank ? { pe: 'P/E' } : { evEbitda: 'EV/EBITDA', pe: 'P/E' }).map(([method, name]) => {
         const valuation = valuations[method];
         return (
           <fieldset key={method} className="mt-4">
@@ -51,8 +68,11 @@ function HistoricalBands({ company, defaults, values, onChange, valuations }) {
                 </label>
               ))}
             </div>
-            {valuation ? <p className="text-sm mt-2">Midpoint: <strong>{dollars(valuation.mid)}</strong> ({percentage(priceUpside(valuation.mid, company.currentPrice))})</p>
-              : <p className="text-sm mt-2 text-gray-600">Requires positive financial basis and shares, and non-negative multiples ordered Low ≤ Mid ≤ High.</p>}
+            {valuation ? <p className="text-sm mt-2">Midpoint: <strong>{bank
+              ? formatSignedCurrency(valuation.mid, 2, company.quoteCurrency ?? company.currency) : dollars(valuation.mid)}</strong> ({percentage(priceUpside(valuation.mid, company.currentPrice))})</p>
+              : <p className="text-sm mt-2 text-gray-600">{bank && !defaults.pe
+                ? 'P/E is excluded because an independent multiple could not be calculated from the available inputs.'
+                : 'Requires positive financial basis and shares, and non-negative multiples ordered Low ≤ Mid ≤ High.'}</p>}
           </fieldset>
         );
       })}
@@ -60,10 +80,9 @@ function HistoricalBands({ company, defaults, values, onChange, valuations }) {
   );
 }
 
-export function buildValuationSummary({ companyData, dcfAvailable, dcfAssumptions, comps, historicalBands }) {
-  const bandOverrides = Object.fromEntries(Object.entries(historicalBands).map(([method, values]) => [
-    method, Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '').map(([key, value]) => [key, Number(value)]))
-  ]));
+export function buildValuationSummary({ companyData, dcfAvailable, dcfAssumptions, comps = [], historicalBands = {} }) {
+  if (isBankCompany(companyData)) return buildBankValuationSummary({ companyData, comps, historicalBands });
+  const bandOverrides = parseValuationBands(historicalBands);
   const defaults = calculateHistoricalMultiplesValuation(companyData);
   const historicalMultiples = calculateHistoricalMultiplesValuation(companyData, bandOverrides);
   const dcfResults = dcfAvailable ? calculateDCF(companyData, dcfAssumptions) : null;
@@ -79,24 +98,76 @@ export function buildValuationSummary({ companyData, dcfAvailable, dcfAssumption
   const consensus = companyData.consensus ?? null;
   const priceTarget = buildPriceTarget({ rows: data.rows, currentPrice: data.currentPrice, consensus });
 
-  return { data, defaults, historicalMultiples, epv, ddm, consensus, priceTarget, effectiveDcfAssumptions: dcfResults?.assumptions };
+  return { data, defaults, historicalMultiples, epv, ddm, consensus, priceTarget, effectiveDcfAssumptions: dcfResults?.assumptions,
+    isBank: false, bankMetrics: null, bankValuation: null };
+}
+
+function BankMethodCard({ title, description, rows, available }) {
+  return (
+    <div className="rounded-lg border border-gray-200 p-4">
+      <h4 className="font-semibold">{title}</h4>
+      <p className="text-sm text-gray-600 my-2">{description}</p>
+      <dl className="space-y-1 text-sm tabular-nums">
+        {rows.map(([label, value]) => <div key={label} className="flex gap-2 justify-between">
+          <dt>{label}</dt><dd className="font-semibold text-right">{value}</dd>
+        </div>)}
+      </dl>
+      {!available && <p className="mt-2 text-sm text-gray-600">Insufficient valid inputs for a model-implied value.</p>}
+    </div>
+  );
+}
+
+function BankValuationMethods({ company, metrics, valuations, defaults, historicalBands, onHistoricalBandsChange }) {
+  const { pTbv, excessReturn } = valuations;
+  const money = (value, decimals = 2) => formatSignedCurrency(value, decimals, company.quoteCurrency ?? company.currency);
+  return (
+    <section className="workspace-card p-4 sm:p-6">
+      <h3 className="font-semibold mb-3">Bank Valuation Methods</h3>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <BankMethodCard title="P/TBV vs. ROTCE" available={pTbv}
+          description="Estimates the multiple of tangible book justified by the bank’s return on tangible common equity."
+          rows={[
+            ['ROTCE', percentage(metrics.rotce)],
+            [`TBV/share${metrics.tbvEstimated && Number.isFinite(metrics.tbvPerShare) ? ' (est.)' : ''}`, money(metrics.tbvPerShare)],
+            ['Cost of Equity', percentage(metrics.costOfEquity)],
+            ['Long-term growth', percentage(pTbv?.longTermGrowth)],
+            ['Justified P/TBV', formatMultiple(pTbv?.justifiedPTbv)],
+            ['Current P/TBV', formatMultiple(metrics.currentPTbv)],
+            ['Implied midpoint per share', money(pTbv?.mid)]
+          ]} />
+        <BankMethodCard title="Excess Return Model" available={excessReturn}
+          description="Adds the present value of returns above the cost of equity to beginning tangible common equity."
+          rows={[
+            [`Beginning TCE (M)${metrics.tbvEstimated && Number.isFinite(metrics.tangibleCommonEquity) ? ' (est.)' : ''}`, money(metrics.tangibleCommonEquity, 1)],
+            ['ROTCE', percentage(metrics.rotce)],
+            ['Cost of Equity', percentage(metrics.costOfEquity)],
+            ['Forecast horizon', excessReturn ? `${excessReturn.horizon} years` : '—'],
+            ['Terminal excess return (M)', money(excessReturn?.terminalExcessReturn, 1)],
+            ['Implied midpoint per share', money(excessReturn?.mid)]
+          ]} />
+        <HistoricalBands bankMetrics={metrics} company={company} defaults={defaults} values={historicalBands}
+          onChange={onHistoricalBandsChange} valuations={valuations} />
+      </div>
+    </section>
+  );
 }
 
 export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssumptions, comps, historicalBands, onHistoricalBandsChange }) {
-  const { data, defaults, historicalMultiples, epv, ddm, consensus, priceTarget } = buildValuationSummary({
+  const { data, defaults, historicalMultiples, epv, ddm, consensus, priceTarget, isBank, bankMetrics, bankValuation } = buildValuationSummary({
     companyData, dcfAvailable, dcfAssumptions, comps, historicalBands
   });
   return (
     <div className="space-y-6">
       <PriceTargetCard priceTarget={priceTarget} consensus={consensus} analystConsensusMeta={companyData.analystConsensusMeta}
-        currentPrice={data.currentPrice} currency={companyData.quoteCurrency} estimateCurrency={companyData.currency} />
+        currentPrice={data.currentPrice} currency={companyData.quoteCurrency} estimateCurrency={companyData.currency}
+        unavailableReason={isBank ? 'A model-implied value needs at least one valid bank valuation estimate.' : undefined} />
 
       <section className="workspace-card p-4 sm:p-6">
         <h2 className="text-xl font-semibold">Valuation Football Field</h2>
         <p className="text-sm text-gray-600 mt-1">Implied equity value per share for {companyData.ticker} across available methods.</p>
         <FootballFieldChart data={data} />
-        {(calculateNetDebt(companyData) === null || comps.some(({ isDemo }) => isDemo)) && <p className="mt-4 text-xs text-gray-600">
-          {calculateNetDebt(companyData) === null && 'Net debt is unavailable; enterprise methods assume a zero adjustment.'}
+        {((!isBank && calculateNetDebt(companyData) === null) || comps.some(({ isDemo }) => isDemo)) && <p className="mt-4 text-xs text-gray-600">
+          {!isBank && calculateNetDebt(companyData) === null && 'Net debt is unavailable; enterprise methods assume a zero adjustment.'}
           {comps.some(({ isDemo }) => isDemo) && ' Comps bands include illustrative demo peers.'}
         </p>}
       </section>
@@ -118,9 +189,13 @@ export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssu
             </tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-gray-600">Upside/downside uses the midpoint. DCF bands vary WACC by ±1 percentage point where valid.</p>
+        <p className="mt-3 text-xs text-gray-600">Upside/downside uses the midpoint. {isBank
+          ? 'Bank model bands vary cost of equity by ±1 percentage point where valid.'
+          : 'DCF bands vary WACC by ±1 percentage point where valid.'}</p>
       </section>
 
+      {isBank ? <BankValuationMethods company={companyData} metrics={bankMetrics} valuations={bankValuation}
+        defaults={defaults} historicalBands={historicalBands} onHistoricalBandsChange={onHistoricalBandsChange} /> : (
       <section className="workspace-card p-4 sm:p-6">
         <h3 className="font-semibold mb-3">Secondary Valuation Methods</h3>
         <div className="grid gap-4 lg:grid-cols-3">
@@ -150,6 +225,7 @@ export default function ValuationSummaryTab({ companyData, dcfAvailable, dcfAssu
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }

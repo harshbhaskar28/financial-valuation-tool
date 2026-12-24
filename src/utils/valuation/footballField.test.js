@@ -33,3 +33,12 @@ test('handles absent data, point DCF estimates and non-positive, non-finite or r
     currentPrice: null
   });
 });
+
+test('labels bank bands and omits unavailable methods', () => {
+  const bankValuation = { excessReturn: band, pTbv: band, pe: band };
+  const { rows } = buildFootballFieldData({ bankValuation });
+  expect(rows.map(({ category, label }) => [category, label])).toEqual([
+    ['bank-intrinsic', 'Excess Return Model'], ['bank-ptbv', 'P/TBV vs. ROTCE'], ['bank-pe', 'P/E Multiple']
+  ]);
+  expect(buildFootballFieldData({ bankValuation: { ...bankValuation, pe: null } }).rows).toHaveLength(2);
+});

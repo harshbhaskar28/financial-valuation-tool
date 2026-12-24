@@ -511,6 +511,52 @@ test('keeps non-DCF Football Field methods when CapEx is missing', async () => {
   expect(screen.queryByRole('rowheader', { name: /^DCF/ })).not.toBeInTheDocument();
 });
 
+test('shows the bank verdict, opens the bank model, and exports edited bank P/E bounds', async () => {
+  const period = {
+    date: '2025-12-31', period: 'FY',
+    incomeStatement: {
+      revenue: 120e6, grossProfit: 90e6, operatingExpenses: 60e6, ebitda: 30e6, depreciationAndAmortization: 5e6,
+      netInterestIncome: 90e6, noninterestIncome: 30e6, noninterestExpense: 70e6,
+      provisionForCreditLosses: 12e6, netIncomeToCommon: 20e6
+    },
+    balanceSheet: { totalEquity: 125e6, totalAssets: 1000e6, goodwill: 10e6, preferredStock: 10e6,
+      totalCurrentAssets: 100e6, totalCurrentLiabilities: 50e6 },
+    cashFlow: { capitalExpenditure: 4e6, operatingCashFlow: -84159e6, freeCashFlow: -84163e6 }
+  };
+  global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+    profile: { name: 'Test Regional Bank', industry: 'Banks—Regional' },
+    quote: { price: 30, currency: 'USD', sharesOutstanding: 10e6, beta: 1.15 },
+    financials: { currency: 'USD', annual: [period], quarterly: [], ltm: null }
+  }) });
+  render(<App />);
+  userEvent.type(screen.getByRole('textbox', { name: 'Ticker symbol' }), 'usb{enter}');
+  expect(await screen.findByText('Bank Valuation Framework')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Model-Implied Value' })).toBeInTheDocument();
+  expect(screen.getByText('3 of 3 valuation approaches active')).toBeInTheDocument();
+  expect(screen.getByText('Equally weighted: Excess Return Model · P/TBV vs. ROTCE · P/E Multiple')).toBeInTheDocument();
+  expect(screen.getByText(/ROTCE 19.0% · TBV\/sh \$10.50 \(est.\) · Cost of Equity 10.0%/)).toBeInTheDocument();
+  const risks = within(screen.getByRole('region', { name: 'Key Thesis Risks' }));
+  expect(risks.getAllByRole('listitem')).toHaveLength(4);
+  expect(risks.getByText(/Rate sensitivity: NII was \$90.0M/)).toBeInTheDocument();
+  expect(risks.queryByText(/cash burn|cash flow/i)).not.toBeInTheDocument();
+  expect(global.fetch.mock.calls.some(([url]) => url.endsWith('/ai-analysis'))).toBe(false);
+
+  userEvent.click(screen.getByRole('button', { name: 'Inspect bank model' }));
+  expect(screen.getByRole('heading', { name: 'Bank Valuation Methods' })).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'P/E high multiple' }), { target: { value: '15' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'P/E mid multiple' }), { target: { value: '14' } });
+  userEvent.click(screen.getByRole('button', { name: 'Bank Model' }));
+  expect(screen.getByRole('heading', { name: 'Bank Valuation Model' })).toBeInTheDocument();
+  expect(screen.getByText('$28.00 / share')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'DCF Assumptions' })).not.toBeInTheDocument();
+  userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
+  await waitFor(() => expect(exportValuationExcel).toHaveBeenCalledWith(expect.objectContaining({
+    dcfResults: null, sensitivityData: null, historicalBands: { pe: { mid: '14', high: '15' } }
+  })));
+  userEvent.click(screen.getByRole('button', { name: 'Open Football Field & Bank Valuation' }));
+  expect(screen.getByRole('heading', { name: 'Bank Valuation Methods' })).toBeInTheDocument();
+});
+
 test('does not present DCF or target trading multiples in mismatched currencies', async () => {
   const period = {
     date: '2024-12-31', period: 'FY',
