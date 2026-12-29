@@ -7,7 +7,7 @@ import {
   normalizeLegacyStatements, normalizeStatements, summarizeStatements, toMillions
 } from './statements';
 
-export const API_BASE_URL = (process.env.REACT_APP_API_URL || 'https://financial-valuation-backend-ebwf.onrender.com').replace(/\/+$/, '');
+export const API_BASE_URL = (process.env.REACT_APP_API_URL || '').replace(/\/+$/, '');
 
 const normalizeTicker = (ticker) => ticker.trim().toUpperCase();
 const asNumber = (value) => (typeof value === 'number' || (typeof value === 'string' && value.trim()))

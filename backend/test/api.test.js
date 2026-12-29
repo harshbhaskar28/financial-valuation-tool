@@ -51,7 +51,7 @@ async function call(path, body) {
 }
 
 test('health check is unchanged', async () => {
-  assert.deepEqual((await call('/')).body, { status: 'Backend is running!' });
+  assert.deepEqual(await call('/health'), { status: 200, body: { status: 'Backend is running!' } });
 });
 
 test('company aggregates quote, profile and statements, then caches them', async () => {
