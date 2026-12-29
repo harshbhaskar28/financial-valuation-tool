@@ -1,47 +1,16 @@
 {
-  "name": "financial-valuation-tool",
-  "version": "0.1.0",
+  "name": "financial-valuation-monorepo",
   "private": true,
-  "dependencies": {
-    "@testing-library/dom": "^10.4.1",
-    "@testing-library/jest-dom": "^6.9.1",
-    "@testing-library/react": "^16.3.1",
-    "@testing-library/user-event": "^13.5.0",
-    "exceljs": "^4.4.0",
-    "jspdf": "^4.2.1",
-    "jspdf-autotable": "^5.0.9",
-    "lucide-react": "^0.562.0",
-    "react": "^19.2.3",
-    "react-dom": "^19.2.3",
-    "react-scripts": "5.0.1",
-    "recharts": "^3.6.0",
-    "web-vitals": "^2.1.4"
-  },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject"
-  },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
-  },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
-  },
-  "devDependencies": {
-    "tailwindcss": "^3.4.19"
+    "install:all": "npm ci --prefix frontend && npm ci --prefix backend",
+    "dev:frontend": "npm start --prefix frontend",
+    "dev:backend": "npm start --prefix backend",
+    "build": "npm run build --prefix frontend",
+    "test": "npm run test:frontend && npm run test:backend",
+    "test:frontend": "npm test --prefix frontend -- --watchAll=false",
+    "test:backend": "npm test --prefix backend",
+    "lint": "npm run lint --prefix frontend",
+    "check:backend": "npm run check:syntax --prefix backend",
+    "check": "npm run lint && npm run check:backend && npm test && npm run build"
   }
 }
