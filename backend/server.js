@@ -1,5 +1,7 @@
 const express = require('express');
 const cors = require('cors');
+const { existsSync } = require('node:fs');
+const path = require('node:path');
 require('dotenv').config();
 
 const { ApiError, normalizeTicker } = require('./src/errors');
@@ -10,21 +12,18 @@ const { getMacro } = require('./src/macro');
 const { runTask, runMessages } = require('./src/ai');
 const { getDriverCommentary } = require('./src/driverCommentary');
 
-const app = express();
+const router = express.Router();
 const PORT = process.env.PORT || 3001;
-
-app.use(cors());
-app.use(express.json({ limit: '1mb' }));
 
 const clampLimit = (value, fallback, max) => Math.min(Math.max(parseInt(value, 10) || fallback, 1), max);
 
-// Health check endpoint
-app.get('/', (req, res) => {
+const health = (req, res) => {
   res.json({ status: 'Backend is running!' });
-});
+};
+router.get('/health', health);
 
 // Test endpoint to check if API keys are loaded
-app.get('/test-keys', (req, res) => {
+router.get('/test-keys', (req, res) => {
   res.json({
     alpha_vantage_key_exists: !!process.env.ALPHA_VANTAGE_API_KEY,
     alpha_vantage_key_length: process.env.ALPHA_VANTAGE_API_KEY ? process.env.ALPHA_VANTAGE_API_KEY.length : 0,
@@ -36,11 +35,11 @@ app.get('/test-keys', (req, res) => {
   });
 });
 
-app.get('/api/company/:ticker', async (req, res) => {
+router.get('/api/company/:ticker', async (req, res) => {
   res.json(await getCompany(normalizeTicker(req.params.ticker)));
 });
 
-app.get('/api/search', async (req, res) => {
+router.get('/api/search', async (req, res) => {
   const query = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!query || query.length > 80) {
     throw new ApiError(400, 'INVALID_REQUEST', 'Query parameter "q" must be 1-80 characters');
@@ -49,19 +48,19 @@ app.get('/api/search', async (req, res) => {
   res.json({ query, ...value, cache: meta });
 });
 
-app.get('/api/peers/:ticker', async (req, res) => {
+router.get('/api/peers/:ticker', async (req, res) => {
   const ticker = normalizeTicker(req.params.ticker);
   const { value, meta } = await getPeers(ticker, clampLimit(req.query.limit, 6, 10));
   res.json({ ticker, ...value, cache: meta });
 });
 
-app.get('/api/macro', async (req, res) => {
+router.get('/api/macro', async (req, res) => {
   const { value, meta } = await getMacro();
   res.json({ ...value, cache: meta });
 });
 
 // Filing-backed P&L and FCF driver commentary; works without any API key
-app.get('/api/driver-commentary/:ticker', async (req, res) => {
+router.get('/api/driver-commentary/:ticker', async (req, res) => {
   const ticker = normalizeTicker(req.params.ticker);
   res.json(await getDriverCommentary(ticker, { ai: req.query.ai !== 'false' }));
 });
@@ -80,12 +79,12 @@ const legacyStatement = (section, pick) => async (req, res) => {
   }));
 };
 
-app.get('/api/income-statement/:ticker', legacyStatement('incomeStatement', s => ({ ...s, operatingIncome: s.ebit })));
-app.get('/api/balance-sheet/:ticker', legacyStatement('balanceSheet', s => s));
-app.get('/api/cash-flow/:ticker', legacyStatement('cashFlow', s => s));
+router.get('/api/income-statement/:ticker', legacyStatement('incomeStatement', s => ({ ...s, operatingIncome: s.ebit })));
+router.get('/api/balance-sheet/:ticker', legacyStatement('balanceSheet', s => s));
+router.get('/api/cash-flow/:ticker', legacyStatement('cashFlow', s => s));
 
 // Company profile endpoint
-app.get('/api/profile/:ticker', async (req, res) => {
+router.get('/api/profile/:ticker', async (req, res) => {
   const ticker = normalizeTicker(req.params.ticker);
   const [quote, profile, financials] = (await Promise.allSettled(
     [getQuote(ticker), getProfile(ticker), getFinancials(ticker)]
@@ -109,7 +108,7 @@ app.get('/api/profile/:ticker', async (req, res) => {
 });
 
 // AI endpoint: structured tasks, or raw Messages API passthrough
-app.post('/api/ai-analysis', async (req, res) => {
+router.post('/api/ai-analysis', async (req, res) => {
   const body = req.body || {};
   if (body.messages) {
     return res.json(await runMessages(body));
@@ -128,11 +127,11 @@ app.post('/api/ai-analysis', async (req, res) => {
   res.json(await runTask(body));
 });
 
-app.use((req, res) => {
+const notFound = (req, res) => {
   res.status(404).json({ error: 'Not found', code: 'NOT_FOUND' });
-});
+};
 
-app.use((error, req, res, next) => {
+const handleError = (error, req, res, next) => {
   if (res.headersSent) return next(error);
   const status = error.status || 500;
   if (status === 500) console.error(error);
@@ -141,7 +140,31 @@ app.use((error, req, res, next) => {
     code: error.code || (status === 500 ? 'INTERNAL_ERROR' : 'INVALID_REQUEST'),
     ...(error.details && { details: error.details })
   });
-});
+};
+
+function createApp(frontendBuild = path.join(__dirname, '..', 'frontend', 'build')) {
+  const app = express();
+  const index = path.join(frontendBuild, 'index.html');
+
+  app.use(cors());
+  app.use(express.json({ limit: '1mb' }));
+  app.use(router);
+  app.use('/api', notFound);
+
+  if (existsSync(index)) {
+    app.use(express.static(frontendBuild));
+    app.use('/static', notFound);
+    app.get('/{*route}', (req, res) => res.sendFile(index));
+  } else {
+    app.get('/', health);
+  }
+
+  app.use(notFound);
+  app.use(handleError);
+  return app;
+}
+
+const app = createApp();
 
 if (require.main === module) {
   app.listen(PORT, () => {
@@ -150,3 +173,4 @@ if (require.main === module) {
 }
 
 module.exports = app;
+module.exports.createApp = createApp;

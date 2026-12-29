@@ -58,6 +58,22 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
+test('requests the API on the current origin when there is no configured URL', async () => {
+  const previous = process.env.REACT_APP_API_URL;
+  delete process.env.REACT_APP_API_URL;
+  try {
+    let loadCommentary;
+    jest.isolateModules(() => {
+      loadCommentary = require('./api').fetchDriverCommentary;
+    });
+    global.fetch.mockResolvedValueOnce(mockResponse({ categories: {} }));
+    await loadCommentary({ ticker: 'TEST' }, []);
+    expect(global.fetch).toHaveBeenCalledWith('/api/driver-commentary/TEST', undefined);
+  } finally {
+    if (previous !== undefined) process.env.REACT_APP_API_URL = previous;
+  }
+});
+
 test('reads and normalizes a configured API base URL', () => {
   const previous = process.env.REACT_APP_API_URL;
   process.env.REACT_APP_API_URL = 'https://example.com///';
@@ -187,7 +203,7 @@ test.each([
 ])('keeps live income when %s returns HTTP %s', async (failedEndpoint, status, warning, expectedLatest) => {
   const responses = { 'income-statement': income, 'balance-sheet': balance, 'cash-flow': cashFlow, profile };
   global.fetch.mockImplementation(async (url) => {
-    const endpoint = new URL(url).pathname.split('/').at(-2);
+    const endpoint = new URL(url, window.location.origin).pathname.split('/').at(-2);
     return endpoint === failedEndpoint ? { ok: false, status } : mockResponse(responses[endpoint]);
   });
 

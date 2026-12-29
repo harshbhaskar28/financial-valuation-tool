@@ -6,6 +6,8 @@
     "dev:frontend": "npm start --prefix frontend",
     "dev:backend": "npm start --prefix backend",
     "build": "npm run build --prefix frontend",
+    "build:render": "npm run install:all && npm run build",
+    "start": "npm start --prefix backend",
     "test": "npm run test:frontend && npm run test:backend",
     "test:frontend": "npm test --prefix frontend -- --watchAll=false",
     "test:backend": "npm test --prefix backend",
