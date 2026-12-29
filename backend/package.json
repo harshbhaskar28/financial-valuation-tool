@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "check:syntax": "node --check server.js && find src test -name '*.js' -exec sh -c 'for file do node --check \"$file\" || exit 1; done' sh {} +"
+    "check:syntax": "node -e \"const { readdirSync } = require('node:fs'); const { join } = require('node:path'); const { execFileSync } = require('node:child_process'); const check = (file) => execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' }); const walk = (dir) => { for (const entry of readdirSync(dir, { withFileTypes: true })) { const file = join(dir, entry.name); if (entry.isDirectory()) walk(file); else if (entry.isFile() && entry.name.endsWith('.js')) check(file); } }; check('server.js'); walk('src'); walk('test');\""
 },
   "keywords": [],
   "author": "",
