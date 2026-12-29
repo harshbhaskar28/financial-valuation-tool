@@ -1,70 +1,34 @@
-# Getting Started with Create React App
+# Financial Valuation Tool
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+- `frontend/`: React app (Create React App), deployed to Vercel.
+- `backend/`: Express API, deployed to Render.
 
-## Available Scripts
+Each app has its own `package.json` and `package-lock.json`. Run root commands from this directory with Node.js and npm.
 
-In the project directory, you can run:
+## Local development
 
-### `npm start`
+1. Run `npm run install:all` to install both apps from their lockfiles.
+2. To use the local API, set `REACT_APP_API_URL=http://localhost:3001` in `frontend/.env.local`. Without an override, the frontend uses the hosted Render API.
+3. Run `npm run dev:backend` and `npm run dev:frontend` in separate terminals. The frontend opens at <http://localhost:3000>; the API health check is at <http://localhost:3001/>.
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+Put any local API credentials in `backend/.env`, not in the frontend. `ALPHA_VANTAGE_API_KEY` enables the Alpha Vantage provider. For AI features, configure one or more of `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, and `ANTHROPIC_API_KEY`. `AI_PROVIDER` can select which configured provider to try first. Optional backend settings include the provider model overrides (`GROQ_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL`, `ANTHROPIC_MODEL`), `SEC_USER_AGENT`, and `CACHE_DIR`. `PORT` defaults to `3001` locally.
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+## Checks
 
-### `npm test`
+| Command | What it runs |
+| --- | --- |
+| `npm test` | Frontend and backend test suites |
+| `npm run lint` | Frontend ESLint |
+| `npm run check:backend` | Node.js syntax checks for the backend |
+| `npm run build` | Frontend production bundle in `frontend/build/` |
+| `npm run check` | All of the above |
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+The backend runs JavaScript directly with Node.js; it has no separate bundle or transpile step.
 
-### `npm run build`
+## Deployment cutover
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+After merging to `main`, update the existing projects so their URLs and environment variables stay in place:
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
-
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
-
-### `npm run eject`
-
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
-
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
-
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+1. **Render:** In the existing web service settings, connect `harshbhaskar28/financial-valuation-tool`, select branch `main`, set **Root Directory** to `backend`, **Build Command** to `npm ci`, and **Start Command** to `npm start`. Keep the existing environment variables and Node.js version settings. Deploy the merged commit and check that <https://financial-valuation-backend-ebwf.onrender.com/> returns `{"status":"Backend is running!"}`.
+2. **Vercel:** In the existing project settings, keep `harshbhaskar28/financial-valuation-tool` and production branch `main`, set **Root Directory** to `frontend`, and use the Create React App preset (**Install Command** `npm ci`, **Build Command** `npm run build`, **Output Directory** `build`). Keep the existing Node.js version settings and set or preserve `REACT_APP_API_URL=https://financial-valuation-backend-ebwf.onrender.com` in the Production environment. Deploy the merged commit to production.
+3. Open <https://financial-valuation-tool.vercel.app>, look up a ticker such as `AAPL`, and verify that company data loads from the Render service. Leave the standalone backend repository untouched until both deployments are live and verified.

@@ -1,0 +1,20 @@
+{
+  "name": "financial-valuation-backend",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "check:syntax": "node --check server.js && find src test -name '*.js' -exec sh -c 'for file do node --check \"$file\" || exit 1; done' sh {} +"
+},
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^5.2.1",
+    "node-fetch": "^2.7.0"
+  }
+}
